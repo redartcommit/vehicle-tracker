@@ -4,6 +4,7 @@ __pycache__/
 *.pyc
 .env
 build/
+firmware/secrets*.h
 # Terraform
 infra/.terraform/
 *.tfstate
