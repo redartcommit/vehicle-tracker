@@ -5,6 +5,8 @@ __pycache__/
 .env
 build/
 firmware/secrets*.h
+.DS_Store
+*.code-workspace
 # Terraform
 infra/.terraform/
 *.tfstate
