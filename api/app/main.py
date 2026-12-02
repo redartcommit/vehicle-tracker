@@ -1,7 +1,8 @@
 import hashlib
+import hmac
 import os
 
-from fastapi import FastAPI, Header, HTTPException
+from fastapi import Depends, FastAPI, Header, HTTPException
 from mangum import Mangum
 
 from .models import Reading
@@ -30,9 +31,19 @@ if os.environ.get("DEV_DEVICE_KEY"):
         os.environ.get("DEV_DEVICE_ID", "dev-car"),
         hash_key(os.environ["DEV_DEVICE_KEY"]),
     )
+    
+def require_read_key(x_api_key: str | None = Header(default=None)) -> None:
+    """Allow GET requests only with the correct X-Api-Key, else 401."""
+    expected = os.environ.get("READ_KEY_HASH")
+    if not expected:
+        # Fail closed: if the hash isn't configured, nobody can read.
+        raise HTTPException(status_code=503, detail="read key not configured")
+    if not x_api_key or not hmac.compare_digest(hash_key(x_api_key), expected):
+        raise HTTPException(status_code=401, detail="invalid read key")
 
 
-def authenticate(x_device_key: str | None) -> str:
+
+def authenticate_device(x_device_key: str | None = Header(default=None)) -> str:
     """Return the device_id that owns this key, or reject with 401."""
     if not x_device_key:
         raise HTTPException(status_code=401, detail="missing device key")
@@ -50,9 +61,9 @@ def health():
 @app.post("/telematics", status_code=202)
 def post_telematics(
     body: Reading | list[Reading],
-    x_device_key: str | None = Header(default=None),
+    device_id: str = Depends(authenticate_device),
 ):
-    device_id = authenticate(x_device_key)
+    
     readings = body if isinstance(body, list) else [body]
     # A device may only post its own readings.
     if any(r.device_id != device_id for r in readings):
@@ -61,7 +72,7 @@ def post_telematics(
     return {"accepted": len(readings)}
 
 
-@app.get("/vehicles/{device_id}/location")
+@app.get("/vehicles/{device_id}/location", dependencies=[Depends(require_read_key)])
 def get_location(device_id: str):
     r = store.latest(device_id)
     if r is None:
@@ -80,7 +91,7 @@ def get_location(device_id: str):
     }
 
 
-@app.get("/vehicles/{device_id}/faults")
+@app.get("/vehicles/{device_id}/faults", dependencies=[Depends(require_read_key)])
 def get_faults(device_id: str, limit: int = 20):
     faults = store.recent_faults(device_id, limit)
     return {

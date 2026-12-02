@@ -14,6 +14,11 @@ locals {
   project = "sammy-telemetry"
 }
 
+variable "read_key_hash" {
+  type      = string
+  sensitive = true
+}
+
 # ---------- Storage ----------
 resource "aws_dynamodb_table" "telematics" {
   name         = "${local.project}-telematics"
@@ -108,6 +113,7 @@ resource "aws_lambda_function" "api" {
       STORE_DB        = "dynamo"
       TELEMATICS_TABLE = aws_dynamodb_table.telematics.name
       DEVICES_TABLE   = aws_dynamodb_table.devices.name
+      READ_KEY_HASH = var.read_key_hash
     }
   }
 
