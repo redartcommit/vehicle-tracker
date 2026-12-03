@@ -63,3 +63,20 @@ class DynamoStore:
             if not start_key:
                 break
         return results[:limit]
+
+    def all_device_ids(self, limit: int = 100) -> list[str]:
+        results, start_key = set(), None
+        while len(results) < limit:
+            kwargs = {
+                "ProjectionExpression": "device_id",
+                "Limit": limit - len(results),
+            }
+            if start_key:
+                kwargs["ExclusiveStartKey"] = start_key
+            resp = self._devices.scan(**kwargs)
+            for item in resp.get("Items", []):
+                results.add(item["device_id"])
+            start_key = resp.get("LastEvaluatedKey")
+            if not start_key:
+                break
+        return list(results)[:limit]

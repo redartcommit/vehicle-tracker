@@ -74,7 +74,7 @@ data "aws_iam_policy_document" "dynamo" {
     resources = [aws_dynamodb_table.telematics.arn]
   }
   statement {
-    actions   = ["dynamodb:GetItem"] # read-only: Lambda can never register devices
+    actions   = ["dynamodb:GetItem", "dynamodb:Scan"] # read-only: Lambda can never register devices
     resources = [aws_dynamodb_table.devices.arn]
   }
 }

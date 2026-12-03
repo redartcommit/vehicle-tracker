@@ -42,7 +42,6 @@ def require_read_key(x_api_key: str | None = Header(default=None)) -> None:
         raise HTTPException(status_code=401, detail="invalid read key")
 
 
-
 def authenticate_device(x_device_key: str | None = Header(default=None)) -> str:
     """Return the device_id that owns this key, or reject with 401."""
     if not x_device_key:
@@ -101,5 +100,14 @@ def get_faults(device_id: str, limit: int = 20):
         }
     }
 
+
+@app.get("/vehicles", dependencies=[Depends(require_read_key)])
+def all_vehicles(limit: int = 100):
+    device_ids = store.all_device_ids(limit)
+    return {
+        "data": {
+            "vehicles": device_ids
+        }
+    }       
 
 handler = Mangum(app)  # Lambda entry point (used from Day 2)

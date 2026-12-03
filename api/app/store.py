@@ -16,6 +16,9 @@ class InMemoryStore:
     def device_for_key_hash(self, key_hash: str) -> str | None:
         return self._key_hashes.get(key_hash)
 
+    def all_device_ids(self, limit: int = 100) -> list[str]:
+        return list(set(self._key_hashes.values()))[:limit]
+
     # --- readings ---
     def save(self, readings: list[Reading]):
         for r in readings:

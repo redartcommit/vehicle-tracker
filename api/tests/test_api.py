@@ -47,6 +47,12 @@ def test_batch_returns_latest():
     assert loc["latitude"] == 28.0
 
 
+def test_get_all_vehicles():
+    r = client.get("/vehicles", headers={"X-Api-Key": READ_KEY})
+    assert r.status_code == 200
+    assert r.json() == {"data": {"vehicles": ["car1"]}}
+
+
 def test_cannot_post_for_another_device():
     r = client.post("/telematics", json=reading(device_id="car2"), headers=KEY)
     assert r.status_code == 403
@@ -79,3 +85,34 @@ def test_read_key_not_configured_is_503(monkeypatch):
 
 def test_health_needs_no_key():
     assert client.get("/health").status_code == 200
+
+def test_vehicles_no_key_is_401():
+    assert client.get("/vehicles").status_code == 401
+
+
+def test_vehicles_lists_each_car_once():
+    main.store.register_device("car1", main.hash_key("second-key"))  # rotated key
+    main.store.register_device("car2", main.hash_key("car2-key"))
+    r = client.get("/vehicles", headers={"X-Api-Key": READ_KEY})
+    assert sorted(r.json()["data"]["vehicles"]) == ["car1", "car2"]
+
+
+def test_location_is_newest_even_if_sent_out_of_order():
+    batch = [reading("2026-11-23T12:05:00Z", lat=28.0), reading("2026-11-23T12:00:00Z")]
+    client.post("/telematics", json=batch, headers=KEY)
+    loc = client.get("/vehicles/car1/location", headers={"X-Api-Key": READ_KEY}).json()["data"]["location"]
+    assert loc["latitude"] == 28.0
+
+
+def test_faults_skips_readings_without_codes():
+    batch = [reading("2026-11-23T12:00:00Z"), reading("2026-11-23T12:01:00Z", fault_codes=["P0420"])]
+    client.post("/telematics", json=batch, headers=KEY)
+    faults = client.get("/vehicles/car1/faults", headers={"X-Api-Key": READ_KEY}).json()["data"]["faults"]
+    assert [f["codes"] for f in faults] == [["P0420"]]
+
+
+def test_faults_respects_limit():
+    batch = [reading(f"2026-11-23T12:0{m}:00Z", fault_codes=["P0420"]) for m in range(3)]
+    client.post("/telematics", json=batch, headers=KEY)
+    r = client.get("/vehicles/car1/faults?limit=2", headers={"X-Api-Key": READ_KEY})
+    assert len(r.json()["data"]["faults"]) == 2
