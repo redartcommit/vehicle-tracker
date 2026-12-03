@@ -12,7 +12,7 @@ mcp = MCPServer("vehicle-tracker-mcp", description="Query a DIY vehicle tracker'
 
 # Constants
 API_URL = os.environ["API_URL"].rstrip("/")
-READ_KEY = os.environ.get("READ_KEY")
+READ_KEY = os.environ["READ_KEY"]
 KEY_HEADER = "X-Api-Key"  
 
 ERROR_MESSAGES = {
@@ -32,11 +32,11 @@ async def make_api_request(path: str) -> Any:
             response.raise_for_status()
             return response.json()
         except httpx2.HTTPStatusError as e:
-            """Requests gets rejected by API"""
+            # The API answered with an error status (401, 404, 503...).
             status = e.response.status_code
             raise ToolError(ERROR_MESSAGES.get(status, f"API returned {status}.")) from e
         except httpx2.RequestError as e:
-            """Requests fails to reach  API"""
+            # The API answered with an error status (401, 404, 503...).
             raise ToolError(f"Couldn't reach the tracker API: {e}") from e
 
         
@@ -61,6 +61,13 @@ def format_faults(body: dict) -> str:
     lines = [f"{r['time']}: {', '.join(r['codes'])}" for r in readings]
     return "Recent fault codes:\n" + "\n".join(lines)
 
+def format_vehicles(body: dict) -> str:
+    """Turn the vehicles response into readable text."""
+    vehicles = body["data"]["vehicles"]
+    if not vehicles:
+        return "No vehicles found."
+    return "Available vehicles:\n" + "\n".join(vehicles)
+
 @mcp.tool()
 async def get_vehicle_location(device_id: str) -> str:
     """Get a vehicle's latest GPS location, speed, and the time it was recorded.
@@ -80,6 +87,13 @@ async def get_vehicle_faults(device_id: str) -> str:
     """
     body = await make_api_request(f"/vehicles/{device_id}/faults")
     return format_faults(body)
+
+@mcp.tool()
+async def list_vehicles() -> str:
+    """List the IDs of every vehicle registered with the tracking service.
+Use this to find a vehicle ID for the location and fault tools when one isn't already provided."""
+    body = await make_api_request("/vehicles")
+    return format_vehicles(body)
 
 
 if __name__ == "__main__":

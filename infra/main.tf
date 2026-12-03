@@ -19,6 +19,11 @@ variable "read_key_hash" {
   sensitive = true
 }
 
+variable "mcp_read_key_hash" {
+  type      = string
+  sensitive = true
+}
+
 # ---------- Storage ----------
 resource "aws_dynamodb_table" "telematics" {
   name         = "${local.project}-telematics"
@@ -113,7 +118,7 @@ resource "aws_lambda_function" "api" {
       STORE_DB        = "dynamo"
       TELEMATICS_TABLE = aws_dynamodb_table.telematics.name
       DEVICES_TABLE   = aws_dynamodb_table.devices.name
-      READ_KEY_HASH = var.read_key_hash
+            READ_KEY_HASHES = "${var.read_key_hash},${var.mcp_read_key_hash}"
     }
   }
 
@@ -161,3 +166,5 @@ resource "aws_lambda_permission" "apigw" {
 output "api_url" {
   value = aws_apigatewayv2_stage.default.invoke_url
 }
+
+

@@ -34,12 +34,13 @@ if os.environ.get("DEV_DEVICE_KEY"):
     
 def require_read_key(x_api_key: str | None = Header(default=None)) -> None:
     """Allow GET requests only with the correct X-Api-Key, else 401."""
-    expected = os.environ.get("READ_KEY_HASH")
-    if not expected:
-        # Fail closed: if the hash isn't configured, nobody can read.
-        raise HTTPException(status_code=503, detail="read key not configured")
-    if not x_api_key or not hmac.compare_digest(hash_key(x_api_key), expected):
-        raise HTTPException(status_code=401, detail="invalid read key")
+    hashes = [h for h in os.environ.get("READ_KEY_HASHES", "").split(",") if h]
+    if not hashes:
+        raise HTTPException(503, "read key not configured")
+    incoming = hash_key(x_api_key or "")
+    if not any(hmac.compare_digest(incoming, h) for h in hashes):
+        raise HTTPException(401, "invalid read key")
+
 
 
 def authenticate_device(x_device_key: str | None = Header(default=None)) -> str:

@@ -16,7 +16,7 @@ def fresh_store():
 
 @pytest.fixture(autouse=True)
 def read_key_env(monkeypatch):
-    monkeypatch.setenv("READ_KEY_HASH", hash_key(READ_KEY))
+    monkeypatch.setenv("READ_KEY_HASHES", hash_key(READ_KEY))
 
 def reading(ts="2026-11-23T12:00:00Z", device_id="car1", **extra):
     return {"device_id": device_id, "ts": ts, "lat": 27.95, "lon": -82.46, **extra}
@@ -78,9 +78,14 @@ def test_faults_no_key_is_401():
 
 
 def test_read_key_not_configured_is_503(monkeypatch):
-    monkeypatch.delenv("READ_KEY_HASH")
+    monkeypatch.delenv("READ_KEY_HASHES")
     r = client.get("/vehicles/dev-car/location", headers={"X-Api-Key": READ_KEY})
     assert r.status_code == 503
+
+def test_second_read_key_also_works(monkeypatch):
+    monkeypatch.setenv("READ_KEY_HASHES", f"{hash_key('other-key')},{hash_key(READ_KEY)}")
+    r = client.get("/vehicles", headers={"X-Api-Key": READ_KEY})
+    assert r.status_code == 200
 
 
 def test_health_needs_no_key():
