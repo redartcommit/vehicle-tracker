@@ -13,3 +13,4 @@ infra/.terraform/
 *.tfstate.*
 *.zip
 *.tfvars
+firmware/**/secrets*.h
