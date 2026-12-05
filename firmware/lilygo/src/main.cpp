@@ -39,6 +39,8 @@ void setup() {
 
   modemPowerOn();
   gpsOn();
+  
+  Serial.println(cellularConnect() ? "Cellular: connected" : "Cellular: FAILED");
   Serial.println("Modem ready, waiting for GPS fix...");
 }
 

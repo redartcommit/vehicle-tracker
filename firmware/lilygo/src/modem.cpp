@@ -34,3 +34,37 @@ void modemPowerOn() {
   }
   Serial.println("Modem not responding");
 }
+
+bool cellularConnect() {
+  // 1. Is the SIM there and unlocked?
+  String sim = sendAT("AT+CPIN?");
+  Serial.println("SIM: " + sim);
+  if (sim.indexOf("READY") < 0) return false;
+
+  // 2. Use LTE-M (what this modem is built for) and Hologram's APN
+  sendAT("AT+CNMP=38");                          // LTE only
+  sendAT("AT+CMNB=1");                           // Cat-M (LTE-M)
+  sendAT("AT+CGDCONT=1,\"IP\",\"hologram\"");    // the APN
+
+  // 3. Wait to join the network (up to ~3 minutes the first time)
+  Serial.print("Joining network");
+  bool joined = false;
+  for (int i = 0; i < 90 && !joined; i++) {
+    String reg = sendAT("AT+CEREG?");
+    // ",1" = home network, ",5" = roaming (normal for Hologram)
+    joined = reg.indexOf(",1") >= 0 || reg.indexOf(",5") >= 0;
+    if (!joined) { Serial.print("."); delay(2000); }
+  }
+  Serial.println(joined ? " joined" : " failed");
+  if (!joined) return false;
+
+  Serial.println("Signal: " + sendAT("AT+CSQ"));     // +CSQ: 15,99 -> first number 0-31, higher is better
+  Serial.println("Carrier: " + sendAT("AT+COPS?"));  // which network it joined
+
+  // 4. Open the data connection and show the IP the network gave us
+  sendAT("AT+CNACT=1,\"hologram\"", 10000);
+  delay(3000);
+  String ip = sendAT("AT+CNACT?");
+  Serial.println("Data: " + ip);                     // +CNACT: 1,"10.x.x.x" = connected
+  return ip.indexOf("+CNACT: 1") >= 0;
+}
