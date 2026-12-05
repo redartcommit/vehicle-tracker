@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-MCP="$ROOT/vehicle-tracker-mcp"
+MCP="$ROOT/mcp"
 BUILD="$ROOT/build/mcp-lambda"
 
 rm -rf "$BUILD" && mkdir -p "$BUILD"
