@@ -5,6 +5,7 @@
 #include "secrets_api.h"   // API_URL
 #include "obd.h"
 #include "api.h"
+#include "aws_root_ca.h"
 
 int sendReading(const GpsFix& gps, const float* values, const String* faults, int faultCount) {
   // Build the JSON reading: same fields as the API's Reading model
@@ -29,7 +30,7 @@ int sendReading(const GpsFix& gps, const float* values, const String* faults, in
 
   // POST it over HTTPS with the device key
   WiFiClientSecure tls;
-  tls.setInsecure();   // encrypted, but not checking AWS's certificate yet (fix before the car)
+  tls.setCACert(AWS_ROOT_CA);   // only trust servers signed by Amazon's root CA
   HTTPClient http;
   http.begin(tls, String(API_URL) + "/telematics");
   http.addHeader("Content-Type", "application/json");
