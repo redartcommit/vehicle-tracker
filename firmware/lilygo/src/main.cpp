@@ -81,7 +81,7 @@ void loop() {
   // Every 15 s, send what we have. No GPS fix = nothing to send (lat/lon are required).
   if (millis() - lastSend >= SEND_MS) {
     lastSend = millis();
-    if (gps.valid) Serial.printf("POST /telematics -> %d\n", sendReading(gps, values, faults, faultCount));
+    if (gps.valid) sendReading(gps, values, faults, faultCount);
     else Serial.println("Not sending: waiting for GPS fix");
   }
 
