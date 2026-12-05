@@ -23,7 +23,7 @@ static int readPid(const char* pid, uint8_t* bytes, int maxBytes) {
 }
 
 const PidSpec PIDS[] = {
-  {"rpm",         "0C", 2, false, [](const uint8_t* b) { return (b[0] * 256 + b[1]) / 4.0f; }},
+  {"rpm", "0C", 2, false, [](const uint8_t* b) { return (float)((b[0] * 256 + b[1]) / 4); }},
   {"speed_mph",   "0D", 1, false, [](const uint8_t* b) { return b[0] * 0.621371f; }},
   {"coolant_c",   "05", 1, false, [](const uint8_t* b) { return b[0] - 40.0f; }},
   {"fuel_pct",    "2F", 1, true,  [](const uint8_t* b) { return b[0] * 100.0f / 255; }},

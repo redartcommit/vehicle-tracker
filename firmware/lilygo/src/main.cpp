@@ -6,6 +6,8 @@
 #include "obd.h"
 #include "modem.h"
 #include "gps.h"
+#include "api.h"
+
 
 String vin;   // read once at startup; it never changes
 
@@ -44,6 +46,11 @@ void setup() {
 
 bool firstPass = true;
 uint32_t lastSlow = 0;
+uint32_t lastSend = 0;
+
+float values[16];       // latest value per PIDS row (slow rows keep their last value)
+String faults[8];       // latest stored fault codes
+int faultCount = 0;
 
 void loop() {
   elmKeepAlive();   // reconnect first if the ELM stopped answering
@@ -53,14 +60,16 @@ void loop() {
   // Fast rows every pass; slow rows only on a slow turn.
   for (int i = 0; i < PID_COUNT; i++) {
     if (PIDS[i].slow && !slowTurn) continue;
-    Serial.printf("%s %.1f | ", PIDS[i].name, readValue(PIDS[i]));
+    values[i] = readValue(PIDS[i]);
+    Serial.printf("%s %.1f | ", PIDS[i].name, values[i]);
   }
   Serial.println();
 
   if (slowTurn) {
-    String codes[8];
-    printCodes("stored codes", codes, readDtcs("03", codes, 8));
-    printCodes("pending codes", codes, readDtcs("07", codes, 8));
+    faultCount = readDtcs("03", faults, 8);
+    printCodes("stored codes", faults, faultCount);
+    String pending[8];
+    printCodes("pending codes", pending, readDtcs("07", pending, 8));
     lastSlow = millis();
     firstPass = false;
   }
@@ -68,6 +77,13 @@ void loop() {
   GpsFix gps = readGps();
   if (gps.valid) Serial.printf("GPS %.6f, %.6f at %s\n", gps.lat, gps.lon, gps.ts.c_str());
   else Serial.println("GPS: no fix yet");
+
+  // Every 15 s, send what we have. No GPS fix = nothing to send (lat/lon are required).
+  if (millis() - lastSend >= SEND_MS) {
+    lastSend = millis();
+    if (gps.valid) Serial.printf("POST /telematics -> %d\n", sendReading(gps, values, faults, faultCount));
+    else Serial.println("Not sending: waiting for GPS fix");
+  }
 
   delay(FAST_MS);
 }
