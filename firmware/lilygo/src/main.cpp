@@ -32,11 +32,6 @@ void setup() {
 
   elmConnect();
 
-  // Self-test: a known reply should decode to P0420 and P0133.
-  String codes[8];
-  int n = parseDtcs("43 02 04 20 01 33", "03", codes, 8);
-  printCodes("self-test", codes, n);
-
   vin = readVin();
   Serial.println("VIN: " + (vin.length() ? vin : String("not available")));
 
