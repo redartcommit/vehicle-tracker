@@ -47,7 +47,7 @@ def store(monkeypatch):
 
 def reading(minute: int, **extra) -> Reading:
     ts = datetime(2026, 12, 3, 12, minute, tzinfo=timezone.utc)
-    fields = {"device_id": "car1", "ts": ts, "lat": 27.87, "lon": -82.33}
+    fields = {"device_id": "car1", "ts": ts, "lat": 27.87, "lon": -82.33, }
     return Reading(**{**fields, **extra})  # extra overrides the defaults
 
 def test_every_reading_field_survives_the_round_trip(store):
@@ -56,7 +56,7 @@ def test_every_reading_field_survives_the_round_trip(store):
         speed_mph=42.5, rpm=1800, coolant_c=88.0,
         fuel_pct=13.3, battery_v=14.7, odometer_mi=53654.8,
         vin="WP0ZZZ99ZTS390000",
-        fault_codes=["P0420"], on_battery=True,
+        fault_codes=["P0420"], on_battery=True, fuel_rate_gph=0.4,
     )
     # Guard: if a field is added to Reading, it must be added to this sample too.
     assert full.model_fields_set == set(Reading.model_fields)

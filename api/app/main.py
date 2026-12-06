@@ -5,8 +5,10 @@ import os
 from fastapi import Depends, FastAPI, Header, HTTPException
 from mangum import Mangum
 
-from .models import Reading
+from .models import Reading, VehicleStatus
 from .store import InMemoryStore
+from datetime import datetime, timedelta, timezone
+from .trips import latest_trip
 
 app = FastAPI(title="Sammy Telemetry API", version="0.1.0")
 
@@ -110,5 +112,20 @@ def all_vehicles(limit: int = 100):
             "vehicles": device_ids
         }
     }       
+
+@app.get("/vehicles/{device_id}/status", dependencies=[Depends(require_read_key)])
+def get_status(device_id: str):
+    r = store.latest(device_id)
+    if r is None:
+        raise HTTPException(status_code=404, detail="no readings")
+    return {"data": VehicleStatus.from_reading(r)}
+
+@app.get("/vehicles/{device_id}/trips/latest", dependencies=[Depends(require_read_key)])
+def get_latest_trip(device_id: str):
+    since = datetime.now(timezone.utc) - timedelta(hours=24)
+    trip = latest_trip(store.readings_since(device_id, since))
+    if trip is None:
+        raise HTTPException(status_code=404, detail="no trips in the last 24 hours")
+    return {"data": {"id": device_id, "trip": trip}}
 
 handler = Mangum(app)  # Lambda entry point (used from Day 2)

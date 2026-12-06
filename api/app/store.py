@@ -1,3 +1,5 @@
+import datetime
+
 from .models import Reading
 
 
@@ -31,3 +33,7 @@ class InMemoryStore:
     def recent_faults(self, device_id: str, limit: int = 20) -> list[Reading]:
         readings = sorted(self._readings.get(device_id, []), key=lambda r: r.ts, reverse=True)
         return [r for r in readings if r.fault_codes][:limit]
+
+    def readings_since(self, device_id: str, since: datetime) -> list[Reading]:
+        readings = [r for r in self._readings.get(device_id, []) if r.ts >= since]
+        return sorted(readings, key=lambda r: r.ts) # oldest first

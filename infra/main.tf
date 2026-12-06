@@ -39,7 +39,7 @@ resource "aws_dynamodb_table" "telematics" {
     name = "ts"
     type = "S"
   }
-  
+
   ttl {
     attribute_name = "expires_at"
     enabled        = true
@@ -134,6 +134,12 @@ resource "aws_lambda_function" "api" {
 resource "aws_apigatewayv2_api" "http" {
   name          = "${local.project}-http"
   protocol_type = "HTTP"
+  cors_configuration {
+    allow_origins = ["*"]
+    allow_methods = ["GET"]
+    allow_headers = ["x-api-key"]
+    max_age       = 3600
+  }
 }
 
 resource "aws_apigatewayv2_integration" "lambda" {

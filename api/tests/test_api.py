@@ -121,3 +121,21 @@ def test_faults_respects_limit():
     client.post("/telematics", json=batch, headers=KEY)
     r = client.get("/vehicles/car1/faults?limit=2", headers={"X-Api-Key": READ_KEY})
     assert len(r.json()["data"]["faults"]) == 2
+
+def test_status_returns_latest_full_reading():
+    client.post("/telematics", json=reading(speed_mph=35, fuel_pct=40.0, battery_v=14.7,
+                                            odometer_mi=53654.8, vin="WP0ZZZ99ZTS390000"), headers=KEY)
+    data = client.get("/vehicles/car1/status", headers={"X-Api-Key": READ_KEY}).json()["data"]
+    assert data["speedMph"] == 35
+    assert data["fuelPercent"] == 40.0
+    assert data["batteryVolts"] == 14.7
+    assert data["odometerMiles"] == 53654.8
+    assert data["vin"] == "WP0ZZZ99ZTS390000"
+
+
+def test_status_no_key_is_401():
+    assert client.get("/vehicles/car1/status").status_code == 401
+
+
+def test_status_unknown_vehicle_is_404():
+    assert client.get("/vehicles/nope/status", headers={"X-Api-Key": READ_KEY}).status_code == 404

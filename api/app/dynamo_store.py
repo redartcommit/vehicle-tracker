@@ -82,3 +82,16 @@ class DynamoStore:
             if not start_key:
                 break
         return list(results)[:limit]
+
+    def readings_since(self, device_id: str, since: datetime) -> list[Reading]:
+        results, start_key = [], None
+        while True:
+            kwargs = {"KeyConditionExpression":
+                    Key("device_id").eq(device_id) & Key("ts").gte(ts_key(since))}
+            if start_key:
+                kwargs["ExclusiveStartKey"] = start_key
+            resp = self._telematics.query(**kwargs)   # oldest first by default
+            results += [Reading.model_validate(i) for i in resp["Items"]]
+            start_key = resp.get("LastEvaluatedKey")
+            if not start_key:
+                return results          

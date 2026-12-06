@@ -27,6 +27,7 @@ const PidSpec PIDS[] = {
   {"speed_mph",   "0D", 1, false, [](const uint8_t* b) { return b[0] * 0.621371f; }},
   {"coolant_c",   "05", 1, false, [](const uint8_t* b) { return b[0] - 40.0f; }},
   {"fuel_pct",    "2F", 1, true,  [](const uint8_t* b) { return b[0] * 100.0f / 255; }},
+  {"fuel_rate_gph", "9D", 4, false, [](const uint8_t* b) { return (b[2] * 256 + b[3]) * 0.02f * 3600 / 2800; }},
   {"battery_v",   "42", 2, true,  [](const uint8_t* b) { return (b[0] * 256 + b[1]) / 1000.0f; }},
   {"odometer_mi", "A6", 4, true,  [](const uint8_t* b) {
       uint32_t raw = ((uint32_t)b[0] << 24) | ((uint32_t)b[1] << 16) | (b[2] << 8) | b[3];
