@@ -12,5 +12,9 @@ class Reading(BaseModel):
     coolant_c: float | None = None
     fault_codes: list[str] = []
     on_battery: bool = False
+    fuel_pct: float | None = Field(default=None, ge=0, le=100)
+    battery_v: float | None = Field(default=None, ge=0, le=20)
+    odometer_mi: float | None = Field(default=None, ge=0)
+    vin: str | None = Field(default=None, min_length=17, max_length=17)
 
     

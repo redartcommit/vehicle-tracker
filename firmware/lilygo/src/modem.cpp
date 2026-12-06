@@ -94,8 +94,6 @@ bool modemLoadCaCert(const char* pem) {
   return sendAT("AT+CSSLCFG=\"convert\",2,\"awsroot.pem\"").indexOf("OK") >= 0;
 }
 
-static int bodyLimit = 0;   // largest BODYLEN this firmware accepts (found on first send)
-
 int modemPost(const String& host, const char* path, const String& body, const char* deviceKey) {
   // TLS settings
   sendAT("AT+CSSLCFG=\"sslversion\",1,3");                    // TLS 1.2
@@ -104,22 +102,12 @@ int modemPost(const String& host, const char* path, const String& body, const ch
   sendAT("AT+SHSSL=1,\"awsroot.pem\"");                        // only trust servers signed by Amazon's root CA
 
   // Connect to the API
+  
   sendAT("AT+SHCONF=\"URL\",\"https://" + host + "\"");
-  // sendAT("AT+SHCONF=\"BODYLEN\",1024");
 
   sendAT("AT+SHDISC");   // close any session left open from an earlier failed try
 
-  // Old firmware rejects big bodies; find the largest size it accepts, once
-  if (bodyLimit == 0) {
-    const int sizes[] = {4096, 2048, 1024, 512, 256, 128};
-    for (int s : sizes) {
-      if (sendAT("AT+SHCONF=\"BODYLEN\"," + String(s)).indexOf("OK") >= 0) { bodyLimit = s; break; }
-    }
-    Serial.printf("BODYLEN max: %d\n", bodyLimit);
-  } else {
-    sendAT("AT+SHCONF=\"BODYLEN\"," + String(bodyLimit));
-  }
-
+  sendAT("AT+SHCONF=\"BODYLEN\",4096");   // largest BODYLEN this firmware accepts
 
   sendAT("AT+SHCONF=\"HEADERLEN\",350");
   String conn = sendAT("AT+SHCONN", 30000);
@@ -140,7 +128,7 @@ int modemPost(const String& host, const char* path, const String& body, const ch
     return -3;
   }
 
-  
+
   // Send the POST (3 = POST); the answer comes back as  +SHREQ: "POST",202,17
   modem.print("AT+SHREQ=\"" + String(path) + "\",3\r\n");
   String r = waitFor("+SHREQ:", 30000);

@@ -6,6 +6,7 @@ from moto import mock_aws
 
 from app.dynamo_store import DynamoStore
 from app.models import Reading
+from app.dynamo_store import DynamoStore, RETENTION_DAYS
 
 TELEMATICS = "test-telematics"
 DEVICES = "test-devices"
@@ -48,6 +49,28 @@ def reading(minute: int, **extra) -> Reading:
     ts = datetime(2026, 12, 3, 12, minute, tzinfo=timezone.utc)
     fields = {"device_id": "car1", "ts": ts, "lat": 27.87, "lon": -82.33}
     return Reading(**{**fields, **extra})  # extra overrides the defaults
+
+def test_every_reading_field_survives_the_round_trip(store):
+    full = reading(
+        1,
+        speed_mph=42.5, rpm=1800, coolant_c=88.0,
+        fuel_pct=13.3, battery_v=14.7, odometer_mi=53654.8,
+        vin="WP0ZZZ99ZTS390000",
+        fault_codes=["P0420"], on_battery=True,
+    )
+    # Guard: if a field is added to Reading, it must be added to this sample too.
+    assert full.model_fields_set == set(Reading.model_fields)
+
+    store.save([full])
+    assert store.latest("car1") == full
+
+def test_saved_reading_gets_an_expiry_for_ttl(store):
+    r = reading(1)
+    store.save([r])
+    # Read the raw item, since expires_at isn't part of the Reading model.
+    items = boto3.resource("dynamodb").Table(TELEMATICS).scan()["Items"]
+    assert len(items) == 1
+    assert items[0]["expires_at"] == int(r.ts.timestamp()) + RETENTION_DAYS * 86400
 
 
 def test_all_device_ids_empty(store):

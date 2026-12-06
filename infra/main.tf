@@ -39,6 +39,11 @@ resource "aws_dynamodb_table" "telematics" {
     name = "ts"
     type = "S"
   }
+  
+  ttl {
+    attribute_name = "expires_at"
+    enabled        = true
+  }
 }
 
 resource "aws_dynamodb_table" "devices" {

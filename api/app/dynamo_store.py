@@ -7,6 +7,7 @@ from boto3.dynamodb.conditions import Attr, Key
 
 from .models import Reading
 
+RETENTION_DAYS = 90  # readings delete themselves after this
 
 def ts_key(ts: datetime) -> str:
     # Same UTC format every time, so DynamoDB sorts readings by time correctly.
@@ -36,6 +37,7 @@ class DynamoStore:
             for r in readings:
                 item = json.loads(r.model_dump_json(), parse_float=Decimal)  # DynamoDB needs Decimal, not float
                 item["ts"] = ts_key(r.ts)
+                item["expires_at"] = int(r.ts.timestamp()) + RETENTION_DAYS * 86400  # DynamoDB TTL
                 batch.put_item(Item=item)
 
     def latest(self, device_id: str) -> Reading | None:
