@@ -1,0 +1,68 @@
+from vehicle_tracker_mcp.tracker import (
+    format_faults, format_location, format_status, format_trip, format_vehicles,
+)
+
+# Shaped exactly like the API's /status response.
+STATUS = {"data": {
+    "id": "car1", "vin": "WP0ZZZ99ZTS390000", "time": "2026-12-05T23:40:10+00:00",
+    "latitude": 27.87, "longitude": -82.33,
+    "speedMph": 35.0, "rpm": 1800, "coolantC": 90.0,
+    "fuelPercent": 13.3, "batteryVolts": 14.7, "odometerMiles": 53654.8,
+    "faultCodes": ["P0420"], "onBattery": False, "fuelRateGph": 0.4,
+}}
+
+TRIP = {"data": {"id": "car1", "trip": {
+    "startTime": "2026-12-05T23:00:00+00:00", "endTime": "2026-12-05T23:30:00+00:00",
+    "distanceMiles": 15.0, "drivingMinutes": 30, "averageSpeedMph": 30.0,
+    "maxSpeedMph": 62.1, "fuelUsedGallons": 0.5, "averageMpg": 30.0,
+}}}
+
+
+def test_status_shows_the_main_readings():
+    text = format_status(STATUS)
+    assert "car1" in text
+    assert "WP0ZZZ99ZTS390000" in text
+    assert "13.3%" in text
+    assert "14.7 V" in text
+    assert "53654.8 mi" in text
+    assert "194 °F" in text          # 90 °C converted
+    assert "P0420" in text
+
+
+def test_status_has_a_maps_link_to_the_location():
+    assert "maps.apple.com/?q=27.87,-82.33" in format_status(STATUS)
+
+
+def test_status_handles_an_old_reading_with_missing_values():
+    old = {"data": {**STATUS["data"], "vin": None, "fuelPercent": None, "batteryVolts": None,
+                    "odometerMiles": None, "coolantC": None, "faultCodes": []}}
+    text = format_status(old)
+    assert "unknown" in text
+    assert "Fault codes: none" in text
+
+
+def test_trip_summary():
+    text = format_trip(TRIP)
+    assert "15.0 mi in 30 min" in text
+    assert "30.0 mpg" in text
+
+
+def test_trip_without_fuel_data():
+    trip = {"data": {"id": "car1", "trip": {**TRIP["data"]["trip"],
+                                            "fuelUsedGallons": None, "averageMpg": None}}}
+    assert "Fuel economy: unknown" in format_trip(trip)
+
+
+def test_location():
+    body = {"data": {"id": "car1", "location": {
+        "time": "2026-12-05T23:40:10+00:00", "latitude": 27.87, "longitude": -82.33, "speedMph": None}}}
+    text = format_location(body)
+    assert "27.87, -82.33" in text
+    assert "unknown mph" in text
+
+
+def test_faults_and_vehicles():
+    assert format_faults({"data": {"faults": []}}) == "No fault codes reported."
+    assert "P0420" in format_faults({"data": {"faults": [{"time": "t", "codes": ["P0420"]}]}})
+    assert format_vehicles({"data": {"vehicles": []}}) == "No vehicles found."
+    assert "car1" in format_vehicles({"data": {"vehicles": ["car1"]}})

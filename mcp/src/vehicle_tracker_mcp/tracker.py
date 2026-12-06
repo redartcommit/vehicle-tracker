@@ -7,7 +7,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 import os
 
 # Initialize MCPServer
-mcp = MCPServer("vehicle-tracker-mcp", description="Query a DIY vehicle tracker's live location and engine fault codes")
+mcp = MCPServer("vehicle-tracker-mcp", description="Query a DIY vehicle tracker: live location, vehicle status (fuel, battery, odometer), recent trips and engine fault codes")
 
 
 # Constants
@@ -17,7 +17,7 @@ KEY_HEADER = "X-Api-Key"
 
 ERROR_MESSAGES = {
     401: "Read key rejected. Check READ_KEY.",
-    404: "No readings found for that vehicle.",
+    404: "Nothing found for that vehicle: no readings yet, or no trips in the last 24 hours.",
     503: "Read key isn't configured on the server.",
 }
 
@@ -68,6 +68,41 @@ def format_vehicles(body: dict) -> str:
         return "No vehicles found."
     return "Available vehicles:\n" + "\n".join(vehicles)
 
+def show(value, unit: str = "") -> str:
+    """A value with its unit, or 'unknown' when the car didn't report it."""
+    return "unknown" if value is None else f"{value}{unit}"
+
+
+def format_status(body: dict) -> str:
+    """Turn the status response into readable text."""
+    d = body["data"]
+    coolant_f = None if d["coolantC"] is None else round(d["coolantC"] * 9 / 5 + 32)
+    faults = ", ".join(d["faultCodes"]) or "none"
+    return (
+        f"Vehicle: {d['id']} (VIN {show(d['vin'])})\n"
+        f"Time: {d['time']}\n"
+        f"Location: {d['latitude']}, {d['longitude']} (https://maps.apple.com/?q={d['latitude']},{d['longitude']})\n"
+        f"Speed: {show(d['speedMph'], ' mph')}\n"
+        f"Engine: {show(d['rpm'], ' rpm')}, coolant {show(coolant_f, ' °F')}\n"
+        f"Fuel: {show(d['fuelPercent'], '%')}\n"
+        f"Battery: {show(d['batteryVolts'], ' V')}\n"
+        f"Odometer: {show(d['odometerMiles'], ' mi')}\n"
+        f"Fault codes: {faults}"
+    )
+
+
+def format_trip(body: dict) -> str:
+    """Turn the latest-trip response into readable text."""
+    t = body["data"]["trip"]
+    return (
+        f"Latest trip for {body['data']['id']}\n"
+        f"From {t['startTime']} to {t['endTime']}\n"
+        f"Distance: {t['distanceMiles']} mi in {t['drivingMinutes']} min\n"
+        f"Average speed: {t['averageSpeedMph']} mph (max {show(t['maxSpeedMph'], ' mph')})\n"
+        f"Fuel used: {show(t['fuelUsedGallons'], ' gal')}\n"
+        f"Fuel economy: {show(t['averageMpg'], ' mpg')}"
+    )
+
 @mcp.tool()
 async def get_vehicle_location(device_id: str) -> str:
     """Get a vehicle's latest GPS location, speed, and the time it was recorded.
@@ -94,6 +129,31 @@ async def list_vehicles() -> str:
 Use this to find a vehicle ID for the location and fault tools when one isn't already provided."""
     body = await make_api_request("/vehicles")
     return format_vehicles(body)
+
+
+@mcp.tool()
+async def get_vehicle_status(device_id: str) -> str:
+    """Get a vehicle's latest full status: fuel level, battery voltage, odometer,
+    engine RPM, coolant temperature, speed, VIN and any fault codes.
+
+    Args:
+        device_id: The vehicle's ID, for example "car1".
+    """
+    body = await make_api_request(f"/vehicles/{device_id}/status")
+    return format_status(body)
+
+
+@mcp.tool()
+async def get_latest_trip(device_id: str) -> str:
+    """Get a summary of a vehicle's most recent trip in the last 24 hours:
+    distance, driving time, average and top speed, fuel used and fuel economy.
+
+    Args:
+        device_id: The vehicle's ID, for example "car1".
+    """
+    body = await make_api_request(f"/vehicles/{device_id}/trips/latest")
+    return format_trip(body)
+
 
 
 if __name__ == "__main__":
