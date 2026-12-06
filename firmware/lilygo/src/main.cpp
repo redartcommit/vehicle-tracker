@@ -7,6 +7,7 @@
 #include "modem.h"
 #include "gps.h"
 #include "api.h"
+#include "aws_root_ca.h"
 
 
 String vin;   // read once at startup; it never changes
@@ -39,9 +40,14 @@ void setup() {
 
   modemPowerOn();
   gpsOn();
-  
-  Serial.println(cellularConnect() ? "Cellular: connected" : "Cellular: FAILED");
   Serial.println("Modem ready, waiting for GPS fix...");
+
+  bool cell = cellularConnect();
+  Serial.println(cell ? "Cellular: connected" : "Cellular: FAILED");
+  if (cell) Serial.println(modemLoadCaCert(AWS_ROOT_CA) ? "CA loaded on modem" : "CA load FAILED");
+
+    Serial.println(sendAT("AT+SHCONF=?"));
+    Serial.println(sendAT("AT+CGMR"));
 }
 
 // ---------- Loop: runs forever ----------

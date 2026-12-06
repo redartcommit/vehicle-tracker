@@ -22,17 +22,18 @@ static void addToBacklog(const String& reading) {
   backlog[backlogCount++] = reading;
 }
 
+// Remove the n oldest readings (they've been handled).
+static void dropOldest(int n) {
+  for (int i = n; i < backlogCount; i++) backlog[i - n] = backlog[i];
+  backlogCount -= n;
+}
+
 // POST a JSON body to /telematics. Returns the HTTP status, or negative on a network error.
+#include "modem.h"   // add with the other includes; you can delete the WiFiClientSecure and HTTPClient includes
+
 static int postJson(const String& body) {
-  WiFiClientSecure tls;
-  tls.setCACert(AWS_ROOT_CA);   // only trust servers signed by Amazon's root CA
-  HTTPClient http;
-  http.begin(tls, String(API_URL) + "/telematics");
-  http.addHeader("Content-Type", "application/json");
-  http.addHeader("X-Device-Key", DEVICE_KEY);
-  int status = http.POST(body);
-  http.end();
-  return status;
+  String host = String(API_URL).substring(8);   // drop "https://"
+  return modemPost(host, "/telematics", body, DEVICE_KEY);
 }
 
 int sendReading(const GpsFix& gps, const float* values, const String* faults, int faultCount) {
@@ -54,20 +55,20 @@ int sendReading(const GpsFix& gps, const float* values, const String* faults, in
   serializeJson(doc, reading);
   addToBacklog(reading);
 
-  // Send everything not yet confirmed, as one JSON array: [ {...}, {...} ]
+    // Send the oldest readings that fit in the modem's 1 KB body limit, as one JSON array
   String body = "[";
-  for (int i = 0; i < backlogCount; i++) {
-    if (i > 0) body += ",";
-    body += backlog[i];
+  int sent = 0;
+  while (sent < backlogCount && body.length() + backlog[sent].length() + 2 < 450) {
+    if (sent > 0) body += ",";
+    body += backlog[sent++];
   }
   body += "]";
 
-  int sent = backlogCount;
-  int status = postJson(body);   // TEMP TEST: pretend the first 3 sends fail
+  int status = postJson(body);
 
-  if (status >= 200 && status < 300) backlogCount = 0;        // saved: clear the list
-  else if (status >= 400 && status < 500) backlogCount = 0;   // API rejected it: retrying won't help
-  // anything else (no network, AWS error): keep them for next time
+  if (status >= 200 && status < 300) dropOldest(sent);        // saved
+  else if (status >= 400 && status < 500) dropOldest(sent);   // rejected: retrying won't help
+  // anything else: keep them for next time
 
   Serial.printf("POST %d reading(s) -> %d, %d still waiting\n", sent, status, backlogCount);
   return status;

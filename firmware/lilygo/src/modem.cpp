@@ -68,3 +68,88 @@ bool cellularConnect() {
   Serial.println("Data: " + ip);                     // +CNACT: 1,"10.x.x.x" = connected
   return ip.indexOf("+CNACT: 1") >= 0;
 }
+
+// Read from the modem until `text` shows up or time runs out. Returns everything read.
+static String waitFor(const char* text, uint32_t timeoutMs) {
+  String got;
+  uint32_t start = millis();
+  while (millis() - start < timeoutMs) {
+    while (modem.available()) got += (char)modem.read();
+    if (got.indexOf(text) >= 0 || got.indexOf("ERROR") >= 0) break;
+  }
+  return got;
+}
+
+bool modemLoadCaCert(const char* pem) {
+  // Write the certificate into the modem's file system
+  sendAT("AT+CFSINIT");
+  modem.print("AT+CFSWFILE=3,\"awsroot.pem\",0," + String(strlen(pem)) + ",10000\r\n");
+  if (waitFor("DOWNLOAD", 5000).indexOf("DOWNLOAD") < 0) { sendAT("AT+CFSTERM"); return false; }
+  modem.print(pem);
+  bool written = waitFor("OK", 10000).indexOf("OK") >= 0;
+  sendAT("AT+CFSTERM");
+  if (!written) return false;
+
+  // Turn it into a CA the modem's TLS can use
+  return sendAT("AT+CSSLCFG=\"convert\",2,\"awsroot.pem\"").indexOf("OK") >= 0;
+}
+
+static int bodyLimit = 0;   // largest BODYLEN this firmware accepts (found on first send)
+
+int modemPost(const String& host, const char* path, const String& body, const char* deviceKey) {
+  // TLS settings
+  sendAT("AT+CSSLCFG=\"sslversion\",1,3");                    // TLS 1.2
+  sendAT("AT+CSSLCFG=\"ignorertctime\",1,1");                  // modem clock isn't set; the cert chain is still checked
+  sendAT("AT+CSSLCFG=\"sni\",1,\"" + host + "\"");             // AWS needs the hostname during the handshake
+  sendAT("AT+SHSSL=1,\"awsroot.pem\"");                        // only trust servers signed by Amazon's root CA
+
+  // Connect to the API
+  sendAT("AT+SHCONF=\"URL\",\"https://" + host + "\"");
+  // sendAT("AT+SHCONF=\"BODYLEN\",1024");
+
+  sendAT("AT+SHDISC");   // close any session left open from an earlier failed try
+
+  // Old firmware rejects big bodies; find the largest size it accepts, once
+  if (bodyLimit == 0) {
+    const int sizes[] = {4096, 2048, 1024, 512, 256, 128};
+    for (int s : sizes) {
+      if (sendAT("AT+SHCONF=\"BODYLEN\"," + String(s)).indexOf("OK") >= 0) { bodyLimit = s; break; }
+    }
+    Serial.printf("BODYLEN max: %d\n", bodyLimit);
+  } else {
+    sendAT("AT+SHCONF=\"BODYLEN\"," + String(bodyLimit));
+  }
+
+
+  sendAT("AT+SHCONF=\"HEADERLEN\",350");
+  String conn = sendAT("AT+SHCONN", 30000);
+  if (conn.indexOf("OK") < 0) { Serial.println("SHCONN failed: " + conn); return -1; }
+
+  // Headers
+  sendAT("AT+SHCHEAD");
+  sendAT("AT+SHAHEAD=\"Content-Type\",\"application/json\"");
+  sendAT("AT+SHAHEAD=\"X-Device-Key\",\"" + String(deviceKey) + "\"");
+
+  // This firmware wants the body inside the command, with each " escaped as \"
+  String esc = body;
+  esc.replace("\"", "\\\"");
+  String bod = sendAT("AT+SHBOD=\"" + esc + "\"," + String(body.length()), 5000);
+  if (bod.indexOf("\nOK") < 0) {
+    Serial.println("SHBOD failed: " + bod);
+    sendAT("AT+SHDISC");
+    return -3;
+  }
+
+  
+  // Send the POST (3 = POST); the answer comes back as  +SHREQ: "POST",202,17
+  modem.print("AT+SHREQ=\"" + String(path) + "\",3\r\n");
+  String r = waitFor("+SHREQ:", 30000);
+  r += waitFor("\n", 500);              // finish the line
+  sendAT("AT+SHDISC");
+
+  int i = r.indexOf("+SHREQ:");
+  if (i < 0) { Serial.println("No answer: " + r); return -2; }
+  int c1 = r.indexOf(',', i);
+  int c2 = r.indexOf(',', c1 + 1);
+  return r.substring(c1 + 1, c2).toInt();   // the HTTP status
+}

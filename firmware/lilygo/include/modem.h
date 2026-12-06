@@ -12,3 +12,9 @@ String sendAT(const String& cmd, uint32_t timeoutMs = 2000);
 // Check the SIM, join the LTE-M network and open a data connection.
 // Prints each step. Returns true if the modem got an IP address.
 bool cellularConnect();
+
+// Load Amazon's root CA onto the modem so its HTTPS can verify AWS. Call once after cellularConnect().
+bool modemLoadCaCert(const char* pem);
+
+// HTTPS POST through the modem. Returns the HTTP status, or negative if it never got an answer.
+int modemPost(const String& host, const char* path, const String& body, const char* deviceKey);
