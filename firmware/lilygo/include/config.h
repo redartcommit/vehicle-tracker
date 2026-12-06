@@ -18,3 +18,7 @@ const uint32_t SEND_MS = 15000;   // send a reading to the API every 15 seconds
 const int MODEM_TX  = 27;   // ESP32 -> modem
 const int MODEM_RX  = 26;   // modem -> ESP32
 const int MODEM_PWR = 4;    // the modem's power key
+
+// Where the ELM327 is: false = emulator over WiFi (desk), true = real adapter over BLE (car)
+const bool ELM_USE_BLE = true;
+const char* const ELM_BLE_NAME = "OBDII";   // the adapter's name from nRF Connect

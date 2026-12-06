@@ -23,10 +23,12 @@ void printCodes(const char* label, String* codes, int n) {
 void setup() {
   Serial.begin(115200);
 
+  if (!ELM_USE_BLE) {
   WiFi.begin(WIFI_SSID, WIFI_PASS);
   Serial.print("Connecting to WiFi");
   while (WiFi.status() != WL_CONNECTED) { delay(500); Serial.print("."); }
   Serial.println("\nWiFi connected: " + WiFi.localIP().toString());
+}
 
   elmConnect();
 
