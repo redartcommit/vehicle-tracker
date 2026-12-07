@@ -10,16 +10,19 @@ class InMemoryStore:
     def reset(self):
         self._readings: dict[str, list[Reading]] = {}
         self._key_hashes: dict[str, str] = {}      # key hash -> device_id
+        self._created: dict[str, str] = {}         # device_id -> when its newest key was made
 
     # --- devices ---
     def register_device(self, device_id: str, key_hash: str):
         self._key_hashes[key_hash] = device_id
+        self._created[device_id] = datetime.datetime.now(datetime.timezone.utc).isoformat()
 
     def device_for_key_hash(self, key_hash: str) -> str | None:
         return self._key_hashes.get(key_hash)
 
-    def all_device_ids(self, limit: int = 100) -> list[str]:
-        return list(set(self._key_hashes.values()))[:limit]
+    def all_devices(self, limit: int = 100) -> list[dict]:
+        newest_first = sorted(self._created, key=lambda d: self._created[d], reverse=True)
+        return [{"id": d, "createdAt": self._created[d]} for d in newest_first[:limit]]
 
     # --- readings ---
     def save(self, readings: list[Reading]):

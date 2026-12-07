@@ -65,4 +65,9 @@ def test_faults_and_vehicles():
     assert format_faults({"data": {"faults": []}}) == "No fault codes reported."
     assert "P0420" in format_faults({"data": {"faults": [{"time": "t", "codes": ["P0420"]}]}})
     assert format_vehicles({"data": {"vehicles": []}}) == "No vehicles found."
-    assert "car1" in format_vehicles({"data": {"vehicles": ["car1"]}})
+    text = format_vehicles({"data": {"vehicles": [
+        {"id": "car1", "createdAt": "2026-12-06T20:00:00+00:00", "vin": "W1KAF4GB3NR000000"},
+        {"id": "old", "createdAt": None, "vin": None},
+    ]}})
+    assert "car1 (VIN W1KAF4GB3NR000000, registered 2026-12-06T20:00:00+00:00)" in text
+    assert "old (VIN unknown, registered unknown)" in text

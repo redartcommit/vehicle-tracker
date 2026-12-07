@@ -132,12 +132,12 @@ def get_faults(device_id: str, limit: int = 20):
 
 @app.get("/vehicles", dependencies=[Depends(require_read_key)])
 def all_vehicles(limit: int = 100):
-    device_ids = store.all_device_ids(limit)
-    return {
-        "data": {
-            "vehicles": device_ids
-        }
-    }       
+    # Newest registered first. The date comes from the devices table, the VIN from the car's latest reading.
+    vehicles = store.all_devices(limit)
+    for v in vehicles:
+        latest = store.latest(v["id"])  # one extra lookup per car, fine for a small fleet
+        v["vin"] = latest.vin if latest else None
+    return {"data": {"vehicles": vehicles}}       
 
 
 @app.get("/vehicles/{device_id}/status", dependencies=[Depends(require_reader)])

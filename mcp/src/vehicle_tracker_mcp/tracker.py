@@ -65,11 +65,12 @@ def format_faults(body: dict) -> str:
     return "Recent fault codes:\n" + "\n".join(lines)
 
 def format_vehicles(body: dict) -> str:
-    """Turn the vehicles response into readable text."""
+    """Turn the vehicles response into readable text, newest first."""
     vehicles = body["data"]["vehicles"]
     if not vehicles:
         return "No vehicles found."
-    return "Available vehicles:\n" + "\n".join(vehicles)
+    lines = [f"{v['id']} (VIN {show(v.get('vin'))}, registered {show(v.get('createdAt'))})" for v in vehicles]
+    return "Vehicles, newest registered first:\n" + "\n".join(lines)
 
 def show(value, unit: str = "") -> str:
     """A value with its unit, or 'unknown' when the car didn't report it."""
@@ -149,7 +150,7 @@ async def get_vehicle_faults(device_id: str) -> str:
 
 @mcp.tool()
 async def list_vehicles() -> str:
-    """List the IDs of every vehicle registered with the tracking service.
+    """List every vehicle registered with the tracking service, newest first, with its VIN and when it was registered.
 Use this to find a vehicle ID for the location and fault tools when one isn't already provided."""
     body = await make_api_request("/vehicles")
     return format_vehicles(body)

@@ -73,26 +73,41 @@ def test_saved_reading_gets_an_expiry_for_ttl(store):
     assert items[0]["expires_at"] == int(r.ts.timestamp()) + RETENTION_DAYS * 86400
 
 
-def test_all_device_ids_empty(store):
-    assert store.all_device_ids() == []
+def ids(devices):
+    return [d["id"] for d in devices]
 
 
-def test_all_device_ids_lists_registered_cars(store):
+def test_all_devices_empty(store):
+    assert store.all_devices() == []
+
+
+def test_all_devices_newest_first(store):
     store.register_device("car1", "hash-a")
     store.register_device("car2", "hash-b")
-    assert sorted(store.all_device_ids()) == ["car1", "car2"]
+    devices = store.all_devices()
+    assert ids(devices) == ["car2", "car1"]
+    assert all(d["createdAt"] for d in devices)
 
 
-def test_all_device_ids_one_entry_per_car(store):
+def test_all_devices_one_entry_per_car(store):
     store.register_device("car1", "hash-a")
     store.register_device("car1", "hash-b")  # same car, second key
-    assert store.all_device_ids() == ["car1"]
+    assert ids(store.all_devices()) == ["car1"]
 
 
-def test_all_device_ids_respects_limit(store):
+def test_all_devices_respects_limit(store):
     for i in range(5):
         store.register_device(f"car{i}", f"hash-{i}")
-    assert len(store.all_device_ids(limit=3)) == 3
+    assert len(store.all_devices(limit=3)) == 3
+
+
+def test_all_devices_without_a_date_sort_last(store):
+    # A car registered before created_at existed has no date on its row.
+    boto3.resource("dynamodb").Table(DEVICES).put_item(Item={"key_hash": "hash-old", "device_id": "old-car"})
+    store.register_device("new-car", "hash-new")
+    devices = store.all_devices()
+    assert ids(devices) == ["new-car", "old-car"]
+    assert devices[1]["createdAt"] is None
 
 
 def test_device_for_key_hash(store):

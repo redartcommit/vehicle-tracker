@@ -24,7 +24,8 @@ class DynamoStore:
 
     # --- devices ---
     def register_device(self, device_id: str, key_hash: str):
-        self._devices.put_item(Item={"key_hash": key_hash, "device_id": device_id})
+        created_at = datetime.now(timezone.utc).isoformat()
+        self._devices.put_item(Item={"key_hash": key_hash, "device_id": device_id, "created_at": created_at})
 
     def device_for_key_hash(self, key_hash: str) -> str | None:
         item = self._devices.get_item(Key={"key_hash": key_hash}).get("Item")
@@ -66,22 +67,23 @@ class DynamoStore:
                 break
         return results[:limit]
 
-    def all_device_ids(self, limit: int = 100) -> list[str]:
-        results, start_key = set(), None
-        while len(results) < limit:
-            kwargs = {
-                "ProjectionExpression": "device_id",
-                "Limit": limit - len(results),
-            }
+    def all_devices(self, limit: int = 100) -> list[dict]:
+        # The table has one row per key, so a car with a rotated key appears twice. Keep its newest date.
+        results, start_key = {}, None
+        while True:
+            kwargs = {"ProjectionExpression": "device_id, created_at"}
             if start_key:
                 kwargs["ExclusiveStartKey"] = start_key
             resp = self._devices.scan(**kwargs)
             for item in resp.get("Items", []):
-                results.add(item["device_id"])
+                device_id, when = item["device_id"], item.get("created_at") or ""
+                results[device_id] = max(results.get(device_id, ""), when)
             start_key = resp.get("LastEvaluatedKey")
             if not start_key:
                 break
-        return list(results)[:limit]
+        # Newest first. Cars registered before created_at existed have no date and sort last.
+        newest_first = sorted(results, key=lambda d: results[d], reverse=True)
+        return [{"id": d, "createdAt": results[d] or None} for d in newest_first[:limit]]
 
     def readings_since(self, device_id: str, since: datetime) -> list[Reading]:
         results, start_key = [], None

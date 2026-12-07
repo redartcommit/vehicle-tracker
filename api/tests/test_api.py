@@ -50,7 +50,9 @@ def test_batch_returns_latest():
 def test_get_all_vehicles():
     r = client.get("/vehicles", headers={"X-Api-Key": READ_KEY})
     assert r.status_code == 200
-    assert r.json() == {"data": {"vehicles": ["car1"]}}
+    vehicles = r.json()["data"]["vehicles"]
+    assert [v["id"] for v in vehicles] == ["car1"]
+    assert vehicles[0]["createdAt"]
 
 
 def test_cannot_post_for_another_device():
@@ -99,7 +101,7 @@ def test_vehicles_lists_each_car_once():
     main.store.register_device("car1", main.hash_key("second-key"))  # rotated key
     main.store.register_device("car2", main.hash_key("car2-key"))
     r = client.get("/vehicles", headers={"X-Api-Key": READ_KEY})
-    assert sorted(r.json()["data"]["vehicles"]) == ["car1", "car2"]
+    assert [v["id"] for v in r.json()["data"]["vehicles"]] == ["car2", "car1"]   # newest registered first
 
 
 def test_location_is_newest_even_if_sent_out_of_order():
@@ -139,3 +141,10 @@ def test_status_no_key_is_401():
 
 def test_status_unknown_vehicle_is_404():
     assert client.get("/vehicles/nope/status", headers={"X-Api-Key": READ_KEY}).status_code == 404
+
+
+def test_vehicles_include_the_vin():
+    main.store.register_device("car2", main.hash_key("car2-key"))  # registered, but has never sent a reading
+    client.post("/telematics", json=reading(vin="W1KAF4GB3NR000000"), headers=KEY)
+    vehicles = client.get("/vehicles", headers={"X-Api-Key": READ_KEY}).json()["data"]["vehicles"]
+    assert {v["id"]: v["vin"] for v in vehicles} == {"car1": "W1KAF4GB3NR000000", "car2": None}
