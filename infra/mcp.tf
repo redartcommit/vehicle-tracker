@@ -9,6 +9,11 @@ variable "mcp_token_hash" {
   sensitive = true
 }
 
+variable "dashboard_url" {
+  type    = string
+  default = "http://localhost:8000"
+}
+
 locals {
   api_host = replace(aws_apigatewayv2_api.http.api_endpoint, "https://", "")
 }
@@ -55,6 +60,7 @@ resource "aws_lambda_function" "mcp" {
       READ_KEY                         = var.mcp_read_key
       MCP_TOKEN_HASH                   = var.mcp_token_hash
       ALLOWED_HOSTS                    = "${local.api_host},${local.api_host}:*"
+      DASHBOARD_URL = var.dashboard_url
     }
   }
 

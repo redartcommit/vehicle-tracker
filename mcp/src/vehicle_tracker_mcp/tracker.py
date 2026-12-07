@@ -1,10 +1,13 @@
 from typing import Any
 
 import httpx2
+import os
+
 from mcp.server import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
+from urllib.parse import urlencode
 
-import os
+DASHBOARD_URL = os.environ.get("DASHBOARD_URL", "http://localhost:8000").rstrip("/")
 
 # Initialize MCPServer
 mcp = MCPServer("vehicle-tracker-mcp", description="Query a DIY vehicle tracker: live location, vehicle status (fuel, battery, odometer), recent trips and engine fault codes")
@@ -22,13 +25,13 @@ ERROR_MESSAGES = {
 }
 
 
-async def make_api_request(path: str) -> Any:
+async def make_api_request(path: str, method: str = "GET") -> Any:
     """GET a path on the tracker API with the read key."""
     url = f"{API_URL}/{path.lstrip('/')}"
     headers = {KEY_HEADER: READ_KEY}
     async with httpx2.AsyncClient() as client:
         try:
-            response = await client.get(url, headers=headers, timeout=10.0)
+            response = await client.request(method, url, headers=headers, timeout=10.0)
             response.raise_for_status()
             return response.json()
         except httpx2.HTTPStatusError as e:
@@ -102,6 +105,27 @@ def format_trip(body: dict) -> str:
         f"Fuel used: {show(t['fuelUsedGallons'], ' gal')}\n"
         f"Fuel economy: {show(t['averageMpg'], ' mpg')}"
     )
+
+def format_dashboard_link(body: dict) -> str:
+    """Build the dashboard link. Everything after the # stays in the browser and is never sent to a server."""
+    d = body["data"]
+    details = urlencode({"api": API_URL, "v": d["id"], "t": d["ticket"]})
+    return (
+        f"Live dashboard for {d['id']}: {DASHBOARD_URL}/#{details}\n"
+        f"The link works until {d['expiresAt']}."
+    )
+
+
+@mcp.tool()
+async def get_dashboard_link(device_id: str) -> str:
+    """Get a link that opens the vehicle's live dashboard in a browser.
+    The link is a temporary pass for this one vehicle. Give it to the user exactly as returned.
+
+    Args:
+        device_id: The vehicle's ID, for example "car1".
+    """
+    body = await make_api_request(f"/vehicles/{device_id}/dashboard-ticket", method="POST")
+    return format_dashboard_link(body)
 
 @mcp.tool()
 async def get_vehicle_location(device_id: str) -> str:

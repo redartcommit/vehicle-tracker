@@ -7,7 +7,7 @@ from boto3.dynamodb.conditions import Attr, Key
 
 from .models import Reading
 
-RETENTION_DAYS = 90  # readings delete themselves after this
+RETENTION_DAYS = 30  # readings delete themselves after this
 
 def ts_key(ts: datetime) -> str:
     # Same UTC format every time, so DynamoDB sorts readings by time correctly.

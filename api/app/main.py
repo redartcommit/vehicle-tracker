@@ -1,16 +1,31 @@
 import hashlib
 import hmac
 import os
+import json
+import re
+import urllib.error
+import urllib.request
 
+from .tickets import make_ticket, ticket_vehicle
 from fastapi import Depends, FastAPI, Header, HTTPException
 from mangum import Mangum
-
+from fastapi.middleware.cors import CORSMiddleware
 from .models import Reading, VehicleStatus
 from .store import InMemoryStore
 from datetime import datetime, timedelta, timezone
 from .trips import latest_trip
 
 app = FastAPI(title="Sammy Telemetry API", version="0.1.0")
+
+# Browsers ask permission (an OPTIONS "preflight") before sending a key or ticket header from another site.
+# API Gateway passes that question through to us, so the app has to answer it.
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_methods=["GET"],
+    allow_headers=["x-api-key", "authorization"],
+    max_age=3600,
+)
 
 def make_store():
     # On Lambda, Terraform sets STORE_DB=dynamo plus the table names. Locally and in tests, use memory.
@@ -43,6 +58,17 @@ def require_read_key(x_api_key: str | None = Header(default=None)) -> None:
     if not any(hmac.compare_digest(incoming, h) for h in hashes):
         raise HTTPException(401, "invalid read key")
 
+def require_reader(
+    device_id: str,
+    x_api_key: str | None = Header(default=None),
+    authorization: str | None = Header(default=None),
+) -> None:
+    """Allow one vehicle's GET routes with the read key, or with a dashboard ticket for that same vehicle."""
+    if authorization and authorization.startswith("Bearer "):
+        if ticket_vehicle(authorization.removeprefix("Bearer ")) == device_id:
+            return
+        raise HTTPException(401, "ticket is invalid or expired")
+    require_read_key(x_api_key)
 
 
 def authenticate_device(x_device_key: str | None = Header(default=None)) -> str:
@@ -74,7 +100,7 @@ def post_telematics(
     return {"accepted": len(readings)}
 
 
-@app.get("/vehicles/{device_id}/location", dependencies=[Depends(require_read_key)])
+@app.get("/vehicles/{device_id}/location", dependencies=[Depends(require_reader)])
 def get_location(device_id: str):
     r = store.latest(device_id)
     if r is None:
@@ -93,7 +119,7 @@ def get_location(device_id: str):
     }
 
 
-@app.get("/vehicles/{device_id}/faults", dependencies=[Depends(require_read_key)])
+@app.get("/vehicles/{device_id}/faults", dependencies=[Depends(require_reader)])
 def get_faults(device_id: str, limit: int = 20):
     faults = store.recent_faults(device_id, limit)
     return {
@@ -113,19 +139,57 @@ def all_vehicles(limit: int = 100):
         }
     }       
 
-@app.get("/vehicles/{device_id}/status", dependencies=[Depends(require_read_key)])
+
+@app.get("/vehicles/{device_id}/status", dependencies=[Depends(require_reader)])
 def get_status(device_id: str):
     r = store.latest(device_id)
     if r is None:
         raise HTTPException(status_code=404, detail="no readings")
     return {"data": VehicleStatus.from_reading(r)}
 
-@app.get("/vehicles/{device_id}/trips/latest", dependencies=[Depends(require_read_key)])
+
+@app.get("/vehicles/{device_id}/trips/latest", dependencies=[Depends(require_reader)])
 def get_latest_trip(device_id: str):
     since = datetime.now(timezone.utc) - timedelta(hours=24)
     trip = latest_trip(store.readings_since(device_id, since))
     if trip is None:
         raise HTTPException(status_code=404, detail="no trips in the last 24 hours")
     return {"data": {"id": device_id, "trip": trip}}
+
+
+@app.post("/vehicles/{device_id}/dashboard-ticket", dependencies=[Depends(require_read_key)])
+def create_dashboard_ticket(device_id: str):
+    """Trade the read key for a short-lived ticket that only reads this one vehicle."""
+    if not os.environ.get("TICKET_SECRET"):
+        raise HTTPException(503, "tickets not configured")
+    ticket, expires = make_ticket(device_id)
+    expires_at = datetime.fromtimestamp(expires, timezone.utc).isoformat()
+    return {"data": {"id": device_id, "ticket": ticket, "expiresAt": expires_at}}
+
+
+@app.get("/vehicles/{device_id}/model-link", dependencies=[Depends(require_reader)])
+def get_model_link(device_id: str, uid: str):
+    """Swap a Sketchfab model ID for a temporary download link, using the token only this server holds."""
+    token = os.environ.get("SKETCHFAB_TOKEN")
+    if not token:
+        raise HTTPException(503, "Sketchfab token not configured")
+    if not re.fullmatch(r"[0-9a-f]{32}", uid):
+        raise HTTPException(422, "not a Sketchfab model ID")
+    request = urllib.request.Request(
+        f"https://api.sketchfab.com/v3/models/{uid}/download",
+        headers={"Authorization": f"Token {token}"},
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=8) as response:
+            links = json.load(response)
+    except urllib.error.HTTPError as e:
+        raise HTTPException(502, f"Sketchfab answered {e.code}") from e
+    except urllib.error.URLError as e:
+        raise HTTPException(502, "couldn't reach Sketchfab") from e
+    link = links.get("glb") or links.get("gltf")
+    if not link:
+        raise HTTPException(502, "that model has no download")
+    return {"data": {"url": link["url"], "size": link.get("size")}}
+
 
 handler = Mangum(app)  # Lambda entry point (used from Day 2)

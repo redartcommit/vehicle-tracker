@@ -1,0 +1,3 @@
+Archivo and JetBrains Mono are open fonts under the SIL Open Font License 1.1.
+Archivo: https://github.com/Omnibus-Type/Archivo
+JetBrains Mono: https://github.com/JetBrains/JetBrainsMono

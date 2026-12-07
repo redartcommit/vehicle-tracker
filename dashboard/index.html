@@ -1,0 +1,1017 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>SAMMY Telematics</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<style>
+  @font-face { font-family: "Archivo"; src: url("fonts/archivo.woff2") format("woff2"); font-weight: 100 900; font-stretch: 62% 125%; font-display: swap; }
+  @font-face { font-family: "JetBrains Mono"; src: url("fonts/jetbrains-mono.woff2") format("woff2"); font-weight: 100 800; font-display: swap; }
+  :root {
+    /* Warm charcoal and off-white, with one hi-vis yellow saved for the live data */
+    --ink: #1c1917; --panel: #221f1b; --line: #403d37; --mid: #716f67; --dim: #9c9890; --text: #f5f4f1;
+    --sig: #feae0f; --ok: #01b665; --warn: #ee2b35;
+    --sans: "Archivo", "Helvetica Neue", Arial, sans-serif; --mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { height: 100%; margin: 0; background: #0e0d0c; color: var(--text); font: 500 15px/1.35 var(--sans); }
+  body { display: grid; place-items: center; }
+  button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; padding: 0; }
+  .num { font-variant-numeric: tabular-nums; }
+  .head { font-family: var(--sans); font-stretch: 125%; font-weight: 800; text-transform: uppercase; letter-spacing: 0; }
+  .label { font-family: var(--mono); font-size: 11px; font-weight: 500; letter-spacing: .09em; text-transform: uppercase; }
+
+  /* Phone frame on big screens, full screen on a phone */
+  #phone { position: relative; width: 100%; max-width: 430px; height: 100%; max-height: 900px; background: var(--ink); overflow: hidden; }
+  @media (min-width: 500px) { #phone { border-radius: 40px; box-shadow: 0 0 0 10px #151312, 0 0 0 11px #403d37, 0 40px 120px rgba(0,0,0,.8); } }
+  /* Fine grain over everything, like a worn surface */
+  #phone::after { content: ""; position: absolute; inset: 0; z-index: 30; pointer-events: none; opacity: .13; mix-blend-mode: overlay;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='180' height='180' filter='url(%23n)'/%3E%3C/svg%3E"); }
+  .view { position: absolute; inset: 0 0 72px 0; overflow-y: auto; scrollbar-width: none; display: none; }
+  .view::-webkit-scrollbar { display: none; }
+  .view.on { display: block; animation: fade .35s ease; }
+  @keyframes fade { from { opacity: 0; transform: translateY(8px); } }
+
+  /* Top bar */
+  .bar { position: relative; z-index: 3; display: flex; align-items: center; justify-content: space-between; padding: 18px 20px 6px; }
+  .bar .make { font-family: var(--mono); font-size: 12px; font-weight: 500; letter-spacing: .16em; text-transform: uppercase; color: var(--dim); }
+  .icon-btn { width: 36px; height: 36px; border-radius: 4px; display: grid; place-items: center; background: var(--panel); border: 1px solid var(--line); }
+  .icon-btn svg { width: 18px; height: 18px; stroke: var(--text); fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+
+  /* Hero */
+  .hero { position: relative; margin-top: -60px; padding: 76px 20px 0; height: 372px; overflow: hidden;
+    background: radial-gradient(90% 60% at 50% 66%, #332f2a, var(--ink) 75%); }
+  .hero h1 { margin: 6px 0 6px; text-align: center; font-size: 25px; line-height: 1.05; }
+  .hero .sub { text-align: center; color: var(--text); font-family: var(--mono); font-size: 13px; letter-spacing: .06em; }
+  .hero .sub b { font-weight: 700; letter-spacing: .12em; }
+  .hero .upd { text-align: center; color: var(--dim); margin-top: 7px; }
+  .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--mid); margin-right: 7px; vertical-align: 0; }
+  .dot.live { background: var(--ok); animation: ping 1.6s infinite; }
+  @keyframes ping { 0% { box-shadow: 0 0 0 0 rgba(1,182,101,.7); } 70% { box-shadow: 0 0 0 9px rgba(1,182,101,0); } 100% { box-shadow: 0 0 0 0 rgba(1,182,101,0); } }
+
+  /* Streaks that speed up with the car */
+  .road { position: absolute; left: 0; right: 0; top: 200px; height: 150px; overflow: hidden; pointer-events: none;
+    mask-image: linear-gradient(90deg, transparent, #000 25%, #000 75%, transparent); -webkit-mask-image: linear-gradient(90deg, transparent, #000 25%, #000 75%, transparent); }
+  .road i { position: absolute; height: 1.5px; width: 46%; opacity: 0;
+    background: linear-gradient(90deg, transparent, var(--text), transparent); animation: streak var(--flow, 3s) linear infinite; animation-play-state: var(--play, paused); }
+  .moving .road i { opacity: .4; }
+  @keyframes streak { from { transform: translateX(240%); } to { transform: translateX(-140%); } }
+  .horizon { position: absolute; left: 7%; right: 7%; top: 297px; height: 2px; background: var(--sig); }
+  .horizon::after { content: ""; position: absolute; left: 0; right: 0; top: 6px; height: 2px; background: repeating-linear-gradient(90deg, var(--mid) 0 22px, transparent 22px 40px); opacity: .7; }
+  .moving .horizon::after { animation: dash calc(var(--flow, 3s) / 4) linear infinite; }
+  @keyframes dash { to { background-position: -40px 0; } }
+  .glow { position: absolute; left: 50%; top: 262px; width: 330px; height: 46px; transform: translateX(-50%); border-radius: 50%; background: radial-gradient(closest-side, rgba(0,0,0,.6), transparent); }
+  .car { position: absolute; left: 50%; top: 150px; width: 380px; transform: translateX(-50%); }
+  .car img { width: 100%; display: block; filter: drop-shadow(0 22px 22px rgba(0,0,0,.55)); }
+  .car svg { width: 100%; display: block; overflow: visible; }
+  .moving .car { animation: hum .5s ease-in-out infinite; }
+  @keyframes hum { 50% { transform: translateX(-50%) translateY(-1.5px); } }
+
+  /* Cards */
+  .stack { position: relative; z-index: 2; padding: 0 16px 24px; margin-top: -40px; display: grid; gap: 10px; }
+  .card { display: block; width: 100%; text-align: left; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 14px 16px; transition: transform .15s ease, border-color .2s; }
+  button.card:active, #liveCard:active { transform: scale(.985); border-color: var(--mid); }
+  .row { display: flex; align-items: center; gap: 10px; }
+  .row .grow { flex: 1; }
+  .chev { color: var(--dim); font-size: 20px; line-height: 1; }
+  .card h3 { margin: 0; font-size: 15px; font-weight: 700; }
+  .card.alert .tri { width: 10px; height: 10px; border-radius: 50%; background: var(--ok); }
+  .card.alert.bad { border-color: var(--warn); }
+  .card.alert.bad .tri { background: var(--warn); border-radius: 0; clip-path: polygon(50% 0, 100% 100%, 0 100%); width: 13px; height: 12px; }
+  .chip { font-family: var(--mono); font-size: 10.5px; font-weight: 500; letter-spacing: .09em; text-transform: uppercase; text-decoration: none; color: var(--text); border: 1px solid var(--mid); border-radius: 4px; padding: 5px 8px; }
+  .fuelbar { height: 8px; border-radius: 2px; background: var(--line); margin-top: 12px; overflow: hidden; }
+  .fuelbar i { display: block; height: 100%; width: 0; background: var(--sig); transition: width 1s cubic-bezier(.2,.8,.2,1); }
+  .low .fuelbar i { background: var(--warn); }
+  .low .fuelval { color: var(--warn); }
+
+  /* Live tiles */
+  .tiles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-top: 14px; }
+  .tile { text-align: center; }
+  .ring { position: relative; width: 100%; aspect-ratio: 1; }
+  .ring svg { width: 100%; height: 100%; transform: rotate(135deg); overflow: visible; }
+  .ring circle { fill: none; stroke-width: 8; }
+  .ring .track { stroke: var(--line); }
+  .ring .val { stroke: var(--sig); transition: stroke-dashoffset .9s cubic-bezier(.2,.8,.2,1); }
+  .ring .n { position: absolute; inset: 0; display: grid; place-items: center; font-weight: 800; font-size: 17px; letter-spacing: -.01em; }
+  .tile small { display: block; margin-top: 5px; color: var(--dim); font-family: var(--mono); font-size: 9.5px; letter-spacing: .06em; text-transform: uppercase; white-space: nowrap; }
+
+  /* Map */
+  #map { height: 150px; border-radius: 4px; margin-top: 12px; overflow: hidden; background: #171513; }
+  #map .leaflet-tile { filter: grayscale(1) invert(1) sepia(.25) brightness(.8) contrast(.95); }
+  .leaflet-container { background: #171513; font: inherit; }
+  .leaflet-control-attribution { background: rgba(0,0,0,.5) !important; color: var(--dim) !important; font-size: 9px; }
+  .leaflet-control-attribution a { color: var(--text) !important; }
+  .pin { width: 16px; height: 16px; border-radius: 50%; background: var(--sig); border: 3px solid var(--ink); box-shadow: 0 0 0 2px var(--sig); }
+
+  /* Live screen */
+  .live-head { padding: 6px 20px 0; text-align: center; }
+  .live-head h2 { margin: 0; font-size: 20px; }
+  .live-head p { margin: 6px 0 0; color: var(--dim); }
+  .gauge { position: relative; width: 330px; max-width: 88%; margin: 30px auto 0; }
+  .gauge svg { width: 100%; display: block; overflow: visible; }
+  .gauge .big { position: absolute; left: 0; right: 0; top: 35%; text-align: center; }
+  .gauge .big b { display: block; font-size: 80px; line-height: 1; font-stretch: 125%; font-weight: 900; letter-spacing: -.02em; color: var(--text); }
+  .gauge .big span { display: block; margin-top: 4px; color: var(--dim); font-family: var(--mono); font-size: 12px; letter-spacing: .3em; text-indent: .3em; text-transform: uppercase; }
+  .gauge .rpm { position: absolute; left: 0; right: 0; bottom: 5%; text-align: center; color: var(--dim); font-family: var(--mono); font-size: 11px; letter-spacing: .09em; text-transform: uppercase; }
+  .gauge .rpm b { color: var(--text); font-family: var(--sans); font-size: 18px; font-weight: 800; letter-spacing: 0; margin-right: 4px; }
+  #arcSpeed, #arcRpm { transition: stroke-dashoffset .9s cubic-bezier(.2,.8,.2,1); }
+  .pulse #arcSpeed { animation: arcpulse 1.2s ease-in-out infinite; }
+  @keyframes arcpulse { 50% { filter: drop-shadow(0 0 10px rgba(254,174,15,.75)); } }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; padding: 10px 16px 0; }
+  .stat { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 12px 14px 15px; position: relative; overflow: hidden; }
+  .stat small { color: var(--dim); font-family: var(--mono); font-size: 10.5px; letter-spacing: .09em; text-transform: uppercase; }
+  .stat b { display: block; font-size: 26px; font-weight: 800; font-stretch: 112%; margin-top: 3px; }
+  .stat b em { font-style: normal; font-family: var(--mono); font-size: 11px; color: var(--dim); font-weight: 500; margin-left: 5px; font-stretch: 100%; }
+  .stat .lvl { position: absolute; left: 0; bottom: 0; height: 4px; width: 0; background: var(--sig); transition: width .9s cubic-bezier(.2,.8,.2,1); }
+  .spark { margin: 10px 16px 24px; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 12px 14px; }
+  .spark svg { width: 100%; height: 64px; display: block; margin-top: 6px; }
+
+  /* Bottom nav */
+  nav { position: absolute; left: 0; right: 0; bottom: 0; height: 72px; display: flex; justify-content: space-around; align-items: flex-start; padding-top: 11px; background: var(--ink); border-top: 1px solid var(--line); z-index: 5; }
+  nav button { display: grid; justify-items: center; gap: 4px; color: var(--dim); width: 80px; font-family: var(--mono); font-size: 10px; letter-spacing: .09em; text-transform: uppercase; }
+  nav svg { width: 23px; height: 23px; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  nav button.on { color: var(--text); } nav button.on svg { stroke: var(--sig); }
+
+  /* Sheets */
+  .scrim { position: absolute; inset: 0; background: rgba(0,0,0,.6); z-index: 8; opacity: 0; pointer-events: none; transition: opacity .25s; }
+  .scrim.on { opacity: 1; pointer-events: auto; }
+  .sheet { position: absolute; left: 0; right: 0; bottom: 0; max-height: 92%; overflow-y: auto; z-index: 9; background: var(--panel); border-radius: 10px 10px 0 0;
+    border-top: 1px solid var(--line); padding: 10px 20px 28px; transform: translateY(105%); transition: transform .38s cubic-bezier(.2,.9,.2,1); }
+  .sheet.on { transform: none; }
+  .sheet .grab { width: 40px; height: 4px; border-radius: 2px; background: var(--mid); margin: 0 auto 12px; }
+  .sheet header { display: flex; align-items: center; justify-content: center; position: relative; margin-bottom: 8px; }
+  .sheet header h2 { margin: 0; font-size: 15px; }
+  .sheet header button { position: absolute; left: 0; font-size: 24px; line-height: 1; color: var(--text); }
+  .sheet h4 { margin: 22px 0 6px; color: var(--sig); font-family: var(--mono); font-size: 11px; font-weight: 500; letter-spacing: .12em; text-transform: uppercase; }
+  .sheet .note { color: var(--dim); font-size: 13px; margin: 0 0 6px; }
+  .kv { display: flex; justify-content: space-between; align-items: center; padding: 13px 0; border-top: 1px solid var(--line); font-size: 14px; }
+  .kv span { color: #ccc9c1; } .kv b { font-weight: 700; }
+  .kv b.warn { color: var(--warn); }
+  label { display: block; color: var(--dim); margin: 14px 0 6px; font-family: var(--mono); font-size: 11px; letter-spacing: .09em; text-transform: uppercase; }
+  input, select { width: 100%; padding: 12px 14px; border-radius: 4px; border: 1px solid var(--line); background: var(--ink); color: var(--text); font: inherit; outline: none; }
+  input:focus, select:focus { border-color: var(--sig); }
+  .primary { width: 100%; margin-top: 18px; padding: 13px; border-radius: 4px; font-weight: 700; color: var(--ink); background: var(--sig); }
+  .err { color: #f7959a; font-size: 13px; margin-top: 10px; min-height: 18px; }
+  .opt { display: flex; align-items: center; justify-content: space-between; padding: 13px 0; border-top: 1px solid var(--line); width: 100%; }
+  .opt i { width: 22px; height: 22px; border-radius: 4px; border: 2px solid var(--mid); display: grid; place-items: center; font-style: normal; font-size: 13px; font-weight: 800; color: transparent; }
+  .opt.on i { background: var(--sig); border-color: var(--sig); color: var(--ink); }
+
+  /* Loading screen */
+  #splash { position: absolute; inset: 0; z-index: 20; overflow: hidden; display: flex; flex-direction: column; align-items: center;
+    background: linear-gradient(#171513, #2b2723 45%, #1c1917 64%); transition: opacity .7s ease, transform .7s ease; }
+  #splash.gone { opacity: 0; transform: scale(1.08); pointer-events: none; }
+  .stage { position: absolute; inset: 0; }
+  .stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+  .stage .flat { position: absolute; left: 8%; right: 8%; top: 52%; transform: translateY(-50%); animation: flatspin 3.2s linear infinite; }
+  @keyframes flatspin { to { transform: translateY(-50%) rotateY(360deg); } }
+  .brand, .load { position: relative; z-index: 1; }
+  .brand { margin-top: 12%; text-align: center; }
+  .brand b { display: block; font-size: 58px; line-height: .95; font-stretch: 125%; font-weight: 900; text-transform: uppercase; color: var(--text); }
+  .brand span { display: inline-block; margin-top: 12px; padding: 4px 10px 4px 12px; background: var(--sig); color: var(--ink); font-family: var(--mono); font-size: 12px; font-weight: 700; letter-spacing: .42em; text-transform: uppercase; }
+  .load { width: 70%; margin-top: auto; margin-bottom: 12%; transition: opacity .4s; }
+  #splash.drive .load { opacity: 0; }
+  .lbar { height: 6px; border-radius: 1px; background: var(--line); overflow: hidden; }
+  .lbar i { display: block; height: 100%; width: 0; background: var(--sig); }
+  .load p { display: flex; justify-content: space-between; margin: 10px 0 0; color: var(--dim); font-family: var(--mono); font-size: 11px; letter-spacing: .09em; text-transform: uppercase; }
+  .load p .num { color: var(--text); flex: none; margin-left: 10px; }
+  .load p #lmsg { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .credit { margin: 2px 4px 0; color: var(--dim); font-size: 11.5px; line-height: 1.5; }
+  .credit a { color: var(--text); }
+  .credit .chip { display: inline-block; margin: 6px 6px 0 0; }
+  #splashCredit { margin: 0 0 10px; text-align: center; color: var(--dim); font-family: var(--mono); font-size: 9.5px; letter-spacing: .06em; text-transform: uppercase; min-height: 12px; }
+
+  .toast { position: absolute; left: 50%; top: 14px; transform: translate(-50%, -80px); z-index: 12; background: var(--text); color: var(--ink); padding: 9px 14px; border-radius: 4px; font-size: 13px; font-weight: 700; transition: transform .3s; white-space: nowrap; }
+  .toast.on { transform: translate(-50%, 0); }
+</style>
+</head>
+<body>
+<div id="phone">
+  <!-- HOME -->
+  <section class="view on" id="home">
+    <div class="bar">
+      <button class="icon-btn" id="btnVehicles" aria-label="Vehicles"><svg viewBox="0 0 24 24"><path d="M4 15l1.6-4.6A2 2 0 0 1 7.5 9h9a2 2 0 0 1 1.9 1.4L20 15M4 15h16v3H4zM7 18v1.5M17 18v1.5"/></svg></button>
+      <div class="make" id="make">SAMMY</div>
+      <button class="icon-btn" id="btnSetup" aria-label="Settings"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 3v2.5M12 18.5V21M3 12h2.5M18.5 12H21M5.6 5.6l1.8 1.8M16.6 16.6l1.8 1.8M5.6 18.4l1.8-1.8M16.6 7.4l1.8-1.8"/></svg></button>
+    </div>
+    <div class="hero" id="hero">
+      <h1 class="head" id="title">—</h1>
+      <div class="sub"><b id="vin6">······</b> · <span class="num" id="odo">—</span> mi</div>
+      <div class="upd label"><span class="dot" id="dot"></span><span id="upd">Connecting…</span></div>
+      <div class="road" id="road"></div>
+      <div class="glow"></div><div class="horizon"></div>
+      <div class="car" id="car"></div>
+    </div>
+    <div class="stack">
+      <button class="card alert" id="alert">
+        <div class="row"><span class="tri"></span><h3 class="grow" id="alertText">Checking for faults…</h3><span class="chev">›</span></div>
+      </button>
+      <button class="card" id="fuelCard">
+        <div class="row"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 20V6a2 2 0 0 1 2-2h5a2 2 0 0 1 2 2v14M4 20h11M7 8h5v4H7zM14 11h2a2 2 0 0 1 2 2v3a1.5 1.5 0 0 0 3 0V9l-3-3"/></svg>
+          <h3 class="grow"><span id="fuelLabel">Fuel</span> · <span class="num fuelval" id="fuelPct">—</span></h3><span class="chev">›</span></div>
+        <div class="fuelbar"><i id="fuelBar"></i></div>
+      </button>
+      <div class="card" id="liveCard" role="button" tabindex="0">
+        <div class="row"><h3 class="grow">Live Data</h3><button class="chip" id="btnCustomize">Customize</button></div>
+        <div class="tiles" id="tiles"></div>
+      </div>
+      <div class="card">
+        <div class="row"><h3 class="grow">Location</h3><a class="chip" id="mapLink" target="_blank" rel="noopener">Open in Maps</a></div>
+        <div id="map"></div>
+      </div>
+      <div class="credit" id="credit" hidden></div>
+    </div>
+  </section>
+
+  <!-- LIVE -->
+  <section class="view" id="live">
+    <div class="bar"><span style="width:36px"></span><div class="make">Live</div><span style="width:36px"></span></div>
+    <div class="live-head"><h2 class="head" id="liveTitle">—</h2><p class="label"><span class="dot" id="dot2"></span><span id="liveState">—</span></p></div>
+    <div class="gauge" id="gauge">
+      <svg viewBox="0 0 300 250" id="gaugeSvg"></svg>
+      <div class="big"><b class="num" id="gSpeed">0</b><span>mph</span></div>
+      <div class="rpm"><b class="num" id="gRpm">0</b> rpm</div>
+    </div>
+    <div class="grid2" id="stats"></div>
+    <div class="spark"><div class="row"><h3 class="grow" style="font-size:13px">Speed, recent readings</h3><small class="label" style="color:var(--dim)" id="sparkNote"></small></div><svg id="spark" viewBox="0 0 300 64"></svg></div>
+  </section>
+
+  <nav>
+    <button data-go="home" class="on"><svg viewBox="0 0 24 24"><path d="M4 11l8-7 8 7v8a1 1 0 0 1-1 1h-4v-6h-6v6H5a1 1 0 0 1-1-1z"/></svg>Home</button>
+    <button data-go="live"><svg viewBox="0 0 24 24"><path d="M4 16a8 8 0 1 1 16 0M12 16l4-6"/><circle cx="12" cy="16" r="1.4"/></svg>Live</button>
+    <button data-sheet="trip"><svg viewBox="0 0 24 24"><path d="M6 20V9M6 9a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5zM18 4v11M18 20a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5zM6 20h6a3 3 0 0 0 3-3V7a3 3 0 0 1 3-3"/></svg>Trip</button>
+  </nav>
+
+  <div class="scrim" id="scrim"></div>
+
+  <!-- TRIP DATA -->
+  <div class="sheet" id="trip">
+    <div class="grab"></div>
+    <header><button data-close>×</button><h2 class="head">Trip Data</h2></header>
+    <h4>Overview</h4>
+    <div class="kv"><span>Fuel Level</span><b class="num" id="tFuel">—</b></div>
+    <div class="kv"><span>Mileage</span><b class="num" id="tOdo">—</b></div>
+    <div class="kv"><span>Battery</span><b class="num" id="tBat">—</b></div>
+    <h4>Latest Trip</h4>
+    <p class="note" id="tWhen">—</p>
+    <div id="tripRows"></div>
+  </div>
+
+  <!-- FAULTS -->
+  <div class="sheet" id="faults">
+    <div class="grab"></div>
+    <header><button data-close>×</button><h2 class="head">Fault Codes</h2></header>
+    <div id="faultRows"></div>
+  </div>
+
+  <!-- CUSTOMIZE -->
+  <div class="sheet" id="customize">
+    <div class="grab"></div>
+    <header><button data-close>×</button><h2 class="head">Customize Live Data</h2></header>
+    <p class="note">Pick the four readings shown on the home screen.</p>
+    <div id="opts"></div>
+  </div>
+
+  <!-- SETUP -->
+  <div class="sheet" id="setup">
+    <div class="grab"></div>
+    <header><button data-close>×</button><h2 class="head">Connection</h2></header>
+    <p class="note">Saved only in this browser. Use your personal read key.</p>
+    <label for="inApi">API URL</label><input id="inApi" placeholder="https://xxxx.execute-api.us-east-1.amazonaws.com" autocomplete="off" spellcheck="false">
+    <label for="inKey">Read key</label><input id="inKey" type="password" autocomplete="off">
+    <label for="inSk">Sketchfab API token (optional)</label><input id="inSk" type="password" autocomplete="off">
+    <p class="note" style="margin-top:8px">Loads a 3D model of your car on the loading screen. Your token is under Settings, Password &amp; API on sketchfab.com.</p>
+    <label for="inDev">Vehicle</label><select id="inDev"><option value="">Connect to load vehicles</option></select>
+    <div class="err" id="setupErr"></div>
+    <button class="primary" id="btnSave">Connect</button>
+  </div>
+
+  <!-- LOADING SCREEN -->
+  <div id="splash">
+    <div class="stage" id="stage"><canvas id="gl"></canvas></div>
+    <div class="brand"><b>Sammy</b><span>Telematics</span></div>
+    <div class="load"><div id="splashCredit"></div><div class="lbar"><i id="lbar"></i></div><p><span id="lmsg">Starting up</span><span class="num" id="lpct">0%</span></p></div>
+  </div>
+
+  <div class="toast" id="toast"></div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/fflate@0.8.2/umd/index.js"></script>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const store = {
+  get(k, d) { try { const v = localStorage.getItem("vt." + k); return v === null ? d : JSON.parse(v); } catch { return d; } },
+  set(k, v) { try { localStorage.setItem("vt." + k, JSON.stringify(v)); } catch {} },
+};
+const cfg = { api: store.get("api", ""), key: store.get("key", ""), device: store.get("device", ""), sketchfab: store.get("sketchfab", "") };
+
+// ---------- Opened from a link? ----------
+// A link from Claude looks like  .../#api=<API URL>&v=<vehicle>&t=<ticket>.  The ticket is a short-lived pass for one vehicle.
+// It rides after the # so it never reaches a server, it is wiped from the address bar right away, and it is kept only for this tab.
+let ticket = "";
+try {
+  const link = new URLSearchParams(location.hash.slice(1));
+  if (link.get("t") && link.get("api") && link.get("v")) {
+    sessionStorage.setItem("vt.ticket", link.get("t"));
+    cfg.api = link.get("api"); cfg.device = link.get("v"); store.set("api", cfg.api); store.set("device", cfg.device);
+    window.history.replaceState(null, "", location.pathname + location.search);
+  }
+  ticket = sessionStorage.getItem("vt.ticket") || "";
+} catch {}
+const POLL_MS = 5000, TRIP_MS = 60000, FRESH_S = 90;
+
+// ---------- Readings the dashboard can show ----------
+const cToF = c => c * 9 / 5 + 32;
+const METRICS = {
+  speed:    { label: "Speed",     unit: "mph",   min: 0,   max: 120,  dec: 0, get: s => s.speedMph },
+  rpm:      { label: "Engine",    unit: "rpm",   min: 0,   max: 7000, dec: 0, get: s => s.rpm },
+  coolant:  { label: "Coolant",   unit: "°F",    min: 100, max: 260,  dec: 0, get: s => s.coolantC == null ? null : cToF(s.coolantC) },
+  battery:  { label: "Battery",   unit: "V",     min: 11,  max: 15.5, dec: 1, get: s => s.batteryVolts },
+  fuel:     { label: "Fuel",      unit: "%",     min: 0,   max: 100,  dec: 0, get: s => s.fuelPercent },
+  fuelRate: { label: "Fuel flow", unit: "gal/h", min: 0,   max: 6,    dec: 2, get: s => s.fuelRateGph },
+};
+let tiles = store.get("tiles", ["speed", "rpm", "coolant", "battery"]).filter(k => METRICS[k]).slice(0, 4);
+
+// ---------- Maker from the VIN ----------
+// The first 3 VIN characters name the maker. Used until NHTSA's decoder answers.
+const WMI = { W1K: "Mercedes-Benz", W1N: "Mercedes-Benz", WDD: "Mercedes-Benz", WDC: "Mercedes-Benz", "4JG": "Mercedes-Benz", "55S": "Mercedes-Benz",
+  WBA: "BMW", WBS: "BMW", "5UX": "BMW", WAU: "Audi", WA1: "Audi", WP0: "Porsche", WP1: "Porsche", WVW: "Volkswagen", "3VW": "Volkswagen",
+  "5YJ": "Tesla", "7SA": "Tesla", "1FA": "Ford", "1FT": "Ford", "1FM": "Ford", "1G1": "Chevrolet", "1GC": "Chevrolet", "2T1": "Toyota", "4T1": "Toyota", JTD: "Toyota", "5TD": "Toyota",
+  "1HG": "Honda", "2HG": "Honda", "5FN": "Honda", JHM: "Honda", "1N4": "Nissan", JN1: "Nissan", KMH: "Hyundai", "5NP": "Hyundai", KNA: "Kia", "5XY": "Kia",
+  JF1: "Subaru", "4S3": "Subaru", JM1: "Mazda", "1C4": "Jeep", "1C6": "Ram", "2C3": "Dodge", SAL: "Land Rover", ZFF: "Ferrari", ZHW: "Lamborghini", YV1: "Volvo", "19U": "Acura", JTH: "Lexus", "2T2": "Lexus" };
+
+// Ask NHTSA's free VIN decoder for year, model and body style. Cached per VIN.
+async function decodeVin(vin) {
+  const cached = store.get("car." + vin, null);
+  if (cached) return cached;
+  const info = { make: WMI[vin.slice(0, 3)] || "", model: "", family: "", series: "", year: "", body: "" };
+  try {
+    const r = await fetch(`https://vpic.nhtsa.dot.gov/api/vehicles/DecodeVinValues/${vin}?format=json`);
+    const v = (await r.json()).Results[0];
+    const nice = s => (s || "").toLowerCase().replace(/\b[a-z]/g, c => c.toUpperCase()).replace(/\bBmw\b/, "BMW").replace(/-benz/i, "-Benz");
+    info.make = nice(v.Make) || info.make; info.year = v.ModelYear || "";
+    info.family = v.Model || ""; info.series = v.Series || ""; info.model = info.series || info.family;
+    info.body = (v.BodyClass || "").split(/[/(]/)[0].trim();
+    if (info.model) store.set("car." + vin, info);
+  } catch {}
+  return info;
+}
+
+// ---------- API ----------
+async function api(path) {
+  const headers = ticket ? { Authorization: "Bearer " + ticket } : { "X-Api-Key": cfg.key };     // a ticket from a link, or your own read key
+  const r = await fetch(cfg.api.replace(/\/+$/, "") + path, { headers });
+  if (!r.ok) { const e = new Error("HTTP " + r.status); e.status = r.status; throw e; }
+  return (await r.json()).data;
+}
+
+// ---------- Small helpers ----------
+const fmt = (v, dec = 0) => v == null || isNaN(v) ? "—" : Number(v).toLocaleString("en-US", { minimumFractionDigits: dec, maximumFractionDigits: dec });
+const shown = new WeakMap();
+function tween(el, to, dec = 0) {          // count a number up or down to its new value
+  if (to == null || isNaN(to)) { el.textContent = "—"; shown.delete(el); return; }
+  const from = shown.get(el) ?? to, t0 = performance.now();
+  shown.set(el, to);
+  if (from === to) { el.textContent = fmt(to, dec); return; }
+  const step = t => { const k = Math.min(1, (t - t0) / 700), e = 1 - Math.pow(1 - k, 3);
+    el.textContent = fmt(from + (to - from) * e, dec); if (k < 1 && shown.get(el) === to) requestAnimationFrame(step); };
+  requestAnimationFrame(step);
+}
+function ago(sec) { if (sec < 60) return "just now"; if (sec < 3600) return Math.round(sec / 60) + " min ago"; if (sec < 86400) return Math.round(sec / 3600) + " hr ago"; return Math.round(sec / 86400) + " days ago"; }
+function toast(msg) { const t = $("toast"); t.textContent = msg; t.classList.add("on"); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove("on"), 2600); }
+const pct = (v, m) => v == null ? 0 : Math.max(0, Math.min(1, (v - m.min) / (m.max - m.min)));
+
+// ---------- Hero car: generated image if there is one, line art if not ----------
+const LINE_ART = `<svg viewBox="0 0 400 150" fill="none" stroke-linecap="round" stroke-linejoin="round">
+  <defs><filter id="soft"><feGaussianBlur stdDeviation="3"/></filter></defs>
+  <g stroke="#f5f4f1" stroke-width="2.4">
+    <path d="M18 104c0-13 8-20 30-24l56-11c26-22 52-31 88-31h46c30 0 56 10 80 31l40 8c18 4 26 10 26 23v6h-32a27 27 0 0 0-54 0H120a27 27 0 0 0-54 0H18z" fill="#221f1b"/>
+    <path d="M122 70c20-17 42-24 70-24h44c22 0 42 7 60 23z" fill="#171513" stroke="#9c9890"/><path d="M206 46v24" stroke="#9c9890"/>
+    <circle cx="93" cy="110" r="21" fill="#171513"/><circle cx="93" cy="110" r="9" stroke="#feae0f"/><circle cx="325" cy="110" r="21" fill="#171513"/><circle cx="325" cy="110" r="9" stroke="#feae0f"/>
+    <path d="M134 92h132" stroke="#716f67"/>
+  </g>
+  <path d="M356 84l24 4" stroke="#feae0f" stroke-width="9" filter="url(#soft)" opacity=".8"/><path d="M356 84l24 4" stroke="#fff" stroke-width="3"/>
+  <path d="M20 96l14-3" stroke="#ee2b35" stroke-width="9" filter="url(#soft)" opacity=".7"/><path d="M20 96l14-3" stroke="#ee2b35" stroke-width="3"/>
+</svg>`;
+function showCar(vin) {
+  const box = $("car");
+  if (!vin) { box.innerHTML = LINE_ART; return; }
+  const img = new Image();
+  img.alt = ""; img.onload = () => { box.innerHTML = ""; box.appendChild(img); };
+  img.onerror = () => { if (!box.firstChild) box.innerHTML = LINE_ART; };
+  img.src = `cars/${vin}.png`;
+  if (!box.firstChild) box.innerHTML = LINE_ART;
+}
+
+// ---------- Build the static parts ----------
+const C = 2 * Math.PI * 42, ARC = 0.75;     // tile rings show 270 degrees
+function buildTiles() {
+  $("tiles").innerHTML = tiles.map(k => `<div class="tile" data-k="${k}"><div class="ring">
+    <svg viewBox="0 0 100 100"><circle class="track" cx="50" cy="50" r="42" stroke-dasharray="${C * ARC} ${C}"/>
+    <circle class="val" cx="50" cy="50" r="42" stroke-dasharray="${C * ARC} ${C}" stroke-dashoffset="${C * ARC}"/></svg>
+    <div class="n num">—</div></div><small>${METRICS[k].label} · ${METRICS[k].unit}</small></div>`).join("");
+}
+function buildOpts() {
+  $("opts").innerHTML = Object.entries(METRICS).map(([k, m]) =>
+    `<button class="opt ${tiles.includes(k) ? "on" : ""}" data-k="${k}"><span>${m.label} <small class="label" style="color:var(--dim);margin-left:6px">${m.unit}</small></span><i>✓</i></button>`).join("");
+}
+function arcPath(r, a0, a1) {               // arc on the big gauge, angles in degrees, 0 = up
+  const p = a => [150 + r * Math.sin(a * Math.PI / 180), 150 - r * Math.cos(a * Math.PI / 180)];
+  const [x0, y0] = p(a0), [x1, y1] = p(a1);
+  return `M${x0} ${y0}A${r} ${r} 0 ${a1 - a0 > 180 ? 1 : 0} 1 ${x1} ${y1}`;
+}
+const G0 = -125, G1 = 125, LEN_S = 2 * Math.PI * 128 * (250 / 360), LEN_R = 2 * Math.PI * 108 * (250 / 360);
+function buildGauge() {
+  let ticks = "";
+  for (let i = 0; i <= 24; i++) {
+    const a = (G0 + (G1 - G0) * i / 24) * Math.PI / 180, big = i % 4 === 0, r0 = big ? 140 : 143, r1 = 148;
+    ticks += `<line x1="${150 + r0 * Math.sin(a)}" y1="${150 - r0 * Math.cos(a)}" x2="${150 + r1 * Math.sin(a)}" y2="${150 - r1 * Math.cos(a)}" stroke="${big ? "#9c9890" : "#403d37"}" stroke-width="${big ? 2 : 1.5}"/>`;
+    if (big) ticks += `<text x="${150 + 160 * Math.sin(a)}" y="${154 - 160 * Math.cos(a)}" fill="#9c9890" font-size="9.5" font-family="JetBrains Mono, ui-monospace, monospace" text-anchor="middle">${i * 5}</text>`;
+  }
+  $("gaugeSvg").innerHTML = `${ticks}
+    <path d="${arcPath(128, G0, G1)}" stroke="#403d37" stroke-width="14" fill="none"/>
+    <path id="arcSpeed" d="${arcPath(128, G0, G1)}" stroke="#feae0f" stroke-width="14" fill="none" stroke-dasharray="${LEN_S}" stroke-dashoffset="${LEN_S}"/>
+    <path d="${arcPath(108, G0, G1)}" stroke="#2b2723" stroke-width="5" fill="none"/>
+    <path d="${arcPath(108, G1 - 36, G1)}" stroke="#ee2b35" stroke-width="5" fill="none" opacity=".7"/>
+    <path id="arcRpm" d="${arcPath(108, G0, G1)}" stroke="#f5f4f1" stroke-width="5" fill="none" stroke-dasharray="${LEN_R}" stroke-dashoffset="${LEN_R}"/>`;
+}
+function buildStats() {
+  $("stats").innerHTML = ["coolant", "battery", "fuelRate", "fuel"].map(k =>
+    `<div class="stat" data-k="${k}"><small>${METRICS[k].label}</small><b><span class="num v">—</span><em>${METRICS[k].unit}</em></b><i class="lvl"></i></div>`).join("");
+}
+function buildRoad() {
+  $("road").innerHTML = Array.from({ length: 9 }, (_, i) =>
+    `<i style="top:${8 + i * 16}px;animation-delay:${-(i * 0.37) % 3}s;width:${30 + (i * 17) % 34}%"></i>`).join("");
+}
+
+// ---------- Map ----------
+let map, pin;
+function showMap(lat, lon) {
+  const apple = /iPhone|iPad|Macintosh/.test(navigator.userAgent);
+  $("mapLink").href = apple ? `https://maps.apple.com/?q=${lat},${lon}` : `https://www.google.com/maps?q=${lat},${lon}`;
+  if (!window.L) return;
+  if (!map) {
+    map = L.map("map", { zoomControl: false, dragging: false, scrollWheelZoom: false, doubleClickZoom: false, touchZoom: false, keyboard: false }).setView([lat, lon], 15);
+    L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { attribution: "© OpenStreetMap" }).addTo(map);
+    pin = L.marker([lat, lon], { icon: L.divIcon({ className: "", html: '<div class="pin"></div>', iconSize: [16, 16], iconAnchor: [8, 8] }) }).addTo(map);
+  } else { pin.setLatLng([lat, lon]); map.panTo([lat, lon], { animate: true, duration: 1 }); }
+}
+
+// ---------- Render a status ----------
+let last = null, history = [], currentVin = "";
+async function render(s) {
+  last = s;
+  const age = (Date.now() - new Date(s.time).getTime()) / 1000, fresh = age < FRESH_S;
+  const engineOn = fresh && s.rpm > 0, moving = fresh && s.speedMph > 1;
+
+  // Car identity and theme (only when the VIN changes)
+  if ((s.vin || "") !== currentVin || !render.themed) {
+    currentVin = s.vin || ""; render.themed = true;
+    $("vin6").textContent = s.vin ? s.vin.slice(0, 6) : s.id.toUpperCase();
+    showCar(s.vin);
+    if (s.vin) {
+      store.set("lastVin." + s.id, s.vin); Splash.wait();
+      decodeVin(s.vin).then(i => { $("make").textContent = i.make || "SAMMY";
+        const name = [i.model, i.body].filter(Boolean).join(" ") || s.id; $("title").textContent = name; $("liveTitle").textContent = name;
+        return CarModel.ensure(s.vin, i); }).catch(() => {}).then(() => Splash.done());
+    } else { $("title").textContent = s.id; $("liveTitle").textContent = s.id; }
+  }
+
+  // Hero
+  tween($("odo"), s.odometerMiles, 0);
+  const when = new Date(s.time);
+  $("upd").textContent = fresh ? (moving ? "Driving now" : engineOn ? "Engine running" : "Live") + " · " + when.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })
+    : "Last seen " + ago(age) + " · " + when.toLocaleString("en-US", { month: "numeric", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" });
+  $("dot").classList.toggle("live", fresh); $("dot2").classList.toggle("live", fresh);
+  $("liveState").textContent = fresh ? (moving ? "Driving" : engineOn ? "Engine running" : "Connected") : "Parked · last seen " + ago(age);
+  const hero = $("hero");
+  hero.classList.toggle("moving", moving);
+  hero.style.setProperty("--play", moving ? "running" : "paused");
+  hero.style.setProperty("--flow", moving ? Math.max(0.45, 3.2 - s.speedMph / 28) + "s" : "3s");
+
+  // Faults
+  const n = s.faultCodes.length;
+  $("alert").classList.toggle("bad", n > 0);
+  $("alertText").textContent = n ? `${s.faultCodes[0]} fault${n > 1 ? ` +${n - 1} more` : ""}` : "No fault codes";
+  $("faultRows").innerHTML = n ? s.faultCodes.map(c => `<div class="kv"><span>${c}</span><b class="warn">Stored</b></div>`).join("")
+    : `<div class="kv"><span>No stored fault codes</span><b style="color:var(--ok)">OK</b></div>`;
+
+  // Fuel
+  const low = s.fuelPercent != null && s.fuelPercent < 15;
+  $("fuelCard").classList.toggle("low", low);
+  $("fuelLabel").textContent = low ? "Low fuel" : "Fuel";
+  $("fuelPct").textContent = s.fuelPercent == null ? "—" : Math.round(s.fuelPercent) + "%";
+  $("fuelBar").style.width = (s.fuelPercent ?? 0) + "%";
+
+  // Tiles
+  document.querySelectorAll("#tiles .tile").forEach(t => {
+    const m = METRICS[t.dataset.k], v = fresh || !["speed", "rpm", "fuelRate"].includes(t.dataset.k) ? m.get(s) : 0;
+    t.querySelector(".val").style.strokeDashoffset = C * ARC * (1 - pct(v, m));
+    tween(t.querySelector(".n"), v, m.dec);
+  });
+
+  // Big gauge and stats
+  const sp = fresh ? s.speedMph : 0, rp = fresh ? s.rpm : 0;
+  tween($("gSpeed"), sp ?? 0, 0); tween($("gRpm"), rp ?? 0, 0);
+  $("arcSpeed").style.strokeDashoffset = LEN_S * (1 - pct(sp, METRICS.speed));
+  $("arcRpm").style.strokeDashoffset = LEN_R * (1 - pct(rp, METRICS.rpm));
+  $("gauge").classList.toggle("pulse", moving);
+  document.querySelectorAll("#stats .stat").forEach(el => {
+    const m = METRICS[el.dataset.k], v = el.dataset.k === "fuelRate" && !fresh ? 0 : m.get(s);
+    tween(el.querySelector(".v"), v, m.dec); el.querySelector(".lvl").style.width = pct(v, m) * 100 + "%";
+  });
+
+  // Speed history: one point per new reading
+  if (!history.length || history[history.length - 1].t !== s.time) {
+    history.push({ t: s.time, v: s.speedMph ?? 0 }); if (history.length > 40) history.shift();
+    drawSpark();
+  }
+
+  // Trip sheet overview
+  $("tFuel").textContent = s.fuelPercent == null ? "—" : Math.round(s.fuelPercent) + "%"; $("tFuel").classList.toggle("warn", low);
+  $("tOdo").textContent = s.odometerMiles == null ? "—" : fmt(s.odometerMiles, 0) + " mi";
+  $("tBat").textContent = s.batteryVolts == null ? "—" : fmt(s.batteryVolts, 1) + " V";
+
+  showMap(s.latitude, s.longitude);
+}
+function drawSpark() {
+  const n = history.length, max = Math.max(20, ...history.map(p => p.v));
+  $("sparkNote").textContent = n + (n === 1 ? " reading" : " readings");
+  if (n < 2) { $("spark").innerHTML = `<text x="150" y="36" fill="#9c9890" font-size="11" text-anchor="middle">Fills in as new readings arrive</text>`; return; }
+  const pts = history.map((p, i) => [i / (n - 1) * 300, 60 - p.v / max * 54]);
+  const line = pts.map((p, i) => (i ? "L" : "M") + p[0].toFixed(1) + " " + p[1].toFixed(1)).join("");
+  $("spark").innerHTML = `<path d="${line}L300 64L0 64Z" fill="#feae0f" opacity=".14"/><path d="${line}" fill="none" stroke="#feae0f" stroke-width="2.5" stroke-linejoin="round"/>`;
+}
+function renderTrip(t) {
+  const rows = $("tripRows");
+  if (!t) { $("tWhen").textContent = "No trips in the last 24 hours."; rows.innerHTML = ""; return; }
+  const time = d => new Date(d).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
+  const mins = t.drivingMinutes, dur = mins >= 60 ? `${Math.floor(mins / 60)}hr ${mins % 60}min` : `${mins} min`;
+  $("tWhen").textContent = `${new Date(t.startTime).toLocaleDateString("en-US", { month: "short", day: "numeric" })}, ${time(t.startTime)} to ${time(t.endTime)}`;
+  const kv = (k, v) => `<div class="kv"><span>${k}</span><b class="num">${v}</b></div>`;
+  rows.innerHTML = kv("Distance Traveled", fmt(t.distanceMiles, 1) + " mi") + kv("Driving Time", dur) + kv("Average Speed", fmt(t.averageSpeedMph, 0) + " mph")
+    + kv("Top Speed", t.maxSpeedMph == null ? "—" : fmt(t.maxSpeedMph, 0) + " mph")
+    + kv("Fuel Used", t.fuelUsedGallons == null ? "—" : fmt(t.fuelUsedGallons, 2) + " gal")
+    + kv("Average Consumption", t.averageMpg == null ? "—" : fmt(t.averageMpg, 1) + " mpg (US)");
+}
+
+// ---------- Polling ----------
+let pollTimer, tripTimer, failures = 0;
+async function poll() {
+  try { await render(await api(`/vehicles/${encodeURIComponent(cfg.device)}/status`)); failures = 0; Splash.ready(); }
+  catch (e) {
+    Splash.ready();
+    if (e.status === 401 && ticket) {                         // the pass ran out: drop it and say so
+      stop(); ticket = ""; try { sessionStorage.removeItem("vt.ticket"); } catch {}
+      $("dot").classList.remove("live"); $("upd").textContent = "This link has expired"; toast("Link expired. Ask Claude for a new one."); return;
+    }
+    if (e.status === 401 || e.status === 503) { stop(); openSheet("setup"); $("setupErr").textContent = "The read key was rejected."; return; }
+    if (e.status === 404) $("upd").textContent = "No readings from this vehicle yet";
+    else if (++failures >= 2) { $("upd").textContent = "Can't reach the API, retrying…"; $("dot").classList.remove("live"); }
+    if (last) render(last);                  // keep "last seen" ticking
+  }
+}
+async function pollTrip() {
+  try { renderTrip((await api(`/vehicles/${encodeURIComponent(cfg.device)}/trips/latest`)).trip); }
+  catch (e) { if (e.status === 404) renderTrip(null); }
+}
+function stop() { clearInterval(pollTimer); clearInterval(tripTimer); }
+function start() {
+  stop(); history = []; last = null; render.themed = false;
+  poll(); pollTrip();
+  pollTimer = setInterval(poll, POLL_MS); tripTimer = setInterval(pollTrip, TRIP_MS);
+}
+
+// ---------- Sheets and navigation ----------
+function openSheet(id) { document.querySelectorAll(".sheet").forEach(s => s.classList.toggle("on", s.id === id)); $("scrim").classList.add("on"); }
+function closeSheets() { document.querySelectorAll(".sheet").forEach(s => s.classList.remove("on")); $("scrim").classList.remove("on"); }
+function go(view) {
+  document.querySelectorAll(".view").forEach(v => v.classList.toggle("on", v.id === view));
+  document.querySelectorAll("nav button[data-go]").forEach(b => b.classList.toggle("on", b.dataset.go === view));
+  if (view === "home" && map) setTimeout(() => map.invalidateSize(), 50);
+}
+$("scrim").onclick = closeSheets;
+document.querySelectorAll("[data-close]").forEach(b => b.onclick = closeSheets);
+document.querySelectorAll("nav button").forEach(b => b.onclick = () => b.dataset.go ? go(b.dataset.go) : (pollTrip(), openSheet(b.dataset.sheet)));
+$("fuelCard").onclick = () => { pollTrip(); openSheet("trip"); };
+$("alert").onclick = () => openSheet("faults");
+$("liveCard").onclick = () => go("live");
+$("btnCustomize").onclick = e => { e.stopPropagation(); buildOpts(); openSheet("customize"); };
+$("opts").onclick = e => {
+  const b = e.target.closest(".opt"); if (!b) return;
+  const k = b.dataset.k;
+  if (tiles.includes(k)) { if (tiles.length === 1) return; tiles = tiles.filter(x => x !== k); }
+  else { if (tiles.length >= 4) { toast("Four at most. Turn one off first."); return; } tiles.push(k); }
+  store.set("tiles", tiles); buildOpts(); buildTiles(); if (last) render(last);
+};
+
+// ---------- Setup ----------
+async function loadVehicles(select) {
+  // The API lists vehicles newest first, each as { id, createdAt, vin }. Older API versions sent plain IDs.
+  const cars = (await api("/vehicles")).vehicles.map(v => typeof v === "string" ? { id: v } : v), picker = $("inDev");
+  picker.textContent = "";
+  for (const car of cars) {                                  // built with text, never HTML, since names come from the API
+    const option = new Option(car.vin ? `${car.id} · ${car.vin}` : car.id, car.id);
+    option.selected = car.id === select; picker.add(option);
+  }
+  if (!cars.length) picker.add(new Option("No vehicles yet", ""));
+  return cars.map(car => car.id);
+}
+function openSetup() { $("inApi").value = cfg.api; $("inKey").value = cfg.key; $("inSk").value = cfg.sketchfab; $("setupErr").textContent = ""; openSheet("setup"); if (cfg.api && cfg.key) loadVehicles(cfg.device).catch(() => {}); }
+$("btnSetup").onclick = openSetup; $("btnVehicles").onclick = openSetup;
+$("btnSave").onclick = async () => {
+  const api0 = $("inApi").value.trim(), key0 = $("inKey").value.trim(), dev0 = $("inDev").value;
+  if (!/^https:\/\//.test(api0) || !key0) { $("setupErr").textContent = "Enter the API URL (https://…) and your read key."; return; }
+  cfg.api = api0; cfg.key = key0; cfg.sketchfab = $("inSk").value.trim(); store.set("sketchfab", cfg.sketchfab);
+  ticket = ""; try { sessionStorage.removeItem("vt.ticket"); } catch {}
+  try {
+    const list = await loadVehicles(dev0);
+    if (!list.length) { $("setupErr").textContent = "Connected, but no vehicles have reported yet."; return; }
+    // One vehicle: use it. Several: use the one picked, or ask.
+    const pick = list.includes(dev0) ? dev0 : list.length === 1 ? list[0] : "";
+    if (!pick) { $("setupErr").textContent = "Connected. Pick a vehicle, then tap Connect again."; return; }
+    cfg.device = pick;
+    store.set("api", cfg.api); store.set("key", cfg.key); store.set("device", cfg.device);
+    closeSheets(); start();
+  } catch (e) {
+    $("setupErr").textContent = e.status === 401 ? "That read key was rejected." : e.status ? "The API answered with an error (" + e.status + ")." : "Couldn't reach that API URL.";
+  }
+};
+
+
+
+// ---------- Pick the closest free Sketchfab model: make first, then model, then year ----------
+const SKETCHFAB = "https://api.sketchfab.com/v3";
+const norm = s => (s || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+const MAKE_ALIASES = { "mercedes benz": ["mercedes", "benz"], chevrolet: ["chevy"], volkswagen: ["vw"], "land rover": ["range rover", "landrover"], "alfa romeo": ["alfa"], "rolls royce": ["rolls"], "aston martin": ["aston"] };
+const NOT_A_CAR = /\b(sign|logo|emblem|badge|key|keys|keychain|wheel|wheels|rim|rims|tire|tires|tyre|engine|motor|interior|seat|seats|steering|dashboard|cockpit|exhaust|brake|caliper|spoiler|bodykit|kit|grille|grill|mirror|door|bumper|headlight|headlights|taillight|plate|chassis|frame|diorama|garage|showroom|scene|pack|collection|set|track|city|crash|crashed|wreck|wrecked|destroyed|abandoned|rusty|burnt|damaged|broken|concept|formula|f1|kart|bike|motorcycle|bicycle|scooter|helmet|star|trophy)\b/;
+const MODIFIED = /\b(nascar|race|racing|rally|drift|custom|tuned|widebody|police|taxi|lowrider|monster)\b/;
+const OTHER_BODY = /\b(truck|bus|van|tractor|trailer|lorry|ambulance|limo|limousine|unimog|actros|sprinter)\b/;
+
+// Does the text mention this word or phrase? Short ones must stand alone, longer ones may be run together ("f150").
+function mentions(text, phrase) {
+  const p = norm(phrase); if (!p) return false;
+  if ((" " + text + " ").includes(" " + p + " ")) return true;
+  const tight = p.replace(/ /g, ""); return tight.length >= 4 && text.replace(/ /g, "").includes(tight);
+}
+function scoreModel(m, car) {
+  const name = norm(m.name), text = norm(m.name + " " + (m.tags || []).map(t => t.name).join(" "));
+  const glb = m.archives && (m.archives.glb || m.archives.gltf), faces = m.faceCount || 0;
+  if (!m.isDownloadable || !glb || faces < 2500 || faces > 1500000 || glb.size > 60e6) return -1;
+  if (!car.makes.some(a => mentions(text, a))) return -1;                    // wrong make: never
+  let s = 100;
+  if (car.models.some(a => mentions(name, a))) s += 60; else if (car.models.some(a => mentions(text, a))) s += 50;
+  const years = (m.name.match(/\b(19[5-9]\d|20[0-4]\d)\b/g) || []).map(Number);
+  if (car.year && years.length) s += Math.max(0, 20 - 2 * Math.min(...years.map(y => Math.abs(y - car.year))));
+  if (NOT_A_CAR.test(name)) s -= 70;
+  if (!OTHER_BODY.test(norm(car.body)) && OTHER_BODY.test(name)) s -= 30;
+  if (MODIFIED.test(name)) s -= 12;                                            // prefer the stock car
+  s += Math.min(8, Math.log10(1 + (m.likeCount || 0)) * 3);                    // well-liked models tend to be cleaner
+  s -= Math.min(6, glb.size / 8e6);                                            // lighter files load faster on a phone
+  return s;
+}
+async function findModels(car, getJson) {
+  const makeText = norm(car.make), family = car.family || car.model || "", series = car.series || "";
+  car = Object.assign({}, car, { makes: [makeText].concat(MAKE_ALIASES[makeText] || []), models: [series, family].filter(Boolean) });
+  const short = (MAKE_ALIASES[makeText] || [makeText])[0];
+  const queries = [...new Set([`${short} ${series}`, `${short} ${family}`, `${short} ${family} ${car.year || ""}`, short].map(q => q.replace(/\s+/g, " ").trim()))];
+  const seen = new Map();
+  for (const q of queries) {
+    try {
+      const page = await getJson(`${SKETCHFAB}/search?type=models&downloadable=true&count=24&q=${encodeURIComponent(q)}`);
+      for (const m of page.results || []) if (!seen.has(m.uid)) seen.set(m.uid, m);
+    } catch (e) {}
+  }
+  return [...seen.values()].map(m => ({ m, score: scoreModel(m, car) })).filter(x => x.score >= 90).sort((a, b) => b.score - a.score).slice(0, 6)
+    .map(({ m, score }) => ({ uid: m.uid, name: m.name, author: m.user.displayName || m.user.username, authorUrl: m.user.profileUrl, url: m.viewerUrl,
+      license: m.license && m.license.label || "Creative Commons", faces: m.faceCount, score: Math.round(score) }));
+}
+
+// ---------- Download, cache and load that model. One model per VIN, kept in this browser. ----------
+const CarModel = (() => {
+  let current = "", job = null, loaded = false, busy = false;
+  const CACHE = "sammy-car-models", slot = vin => "/sammy-car-model/" + vin;
+  const cached = async vin => { try { const hit = await (await caches.open(CACHE)).match(slot(vin)); return hit ? await hit.arrayBuffer() : null; } catch { return null; } };
+  const keep = async (vin, buf) => { try { await (await caches.open(CACHE)).put(slot(vin), new Response(buf)); } catch {} };
+  const forget = async vin => { try { await (await caches.open(CACHE)).delete(slot(vin)); } catch {} };
+  async function getJson(url, signedIn) {
+    const res = await fetch(url, signedIn ? { headers: { Authorization: "Token " + cfg.sketchfab } } : undefined);
+    if (!res.ok) { const e = new Error("HTTP " + res.status); e.status = res.status; throw e; }
+    return res.json();
+  }
+  async function download(pick, onPercent) {
+    // With a token typed into this browser, ask Sketchfab directly. Otherwise ask the tracker API, which keeps the token to itself.
+    let link;
+    if (cfg.sketchfab) { const links = await getJson(`${SKETCHFAB}/models/${pick.uid}/download`, true); link = links.glb || links.gltf; }
+    else link = await api(`/vehicles/${encodeURIComponent(cfg.device)}/model-link?uid=${pick.uid}`);
+    if (!link) throw new Error("no archive");
+    const res = await fetch(link.url); if (!res.ok) throw new Error("HTTP " + res.status);
+    const total = link.size || +res.headers.get("content-length") || 0, reader = res.body.getReader(), parts = []; let got = 0;
+    for (;;) { const { done, value } = await reader.read(); if (done) break; parts.push(value); got += value.length; if (total) onPercent(Math.min(99, Math.round(got / total * 100))); }
+    return new Blob(parts).arrayBuffer();
+  }
+  // A download is either one .glb file or a zip holding scene.gltf with its buffers and textures
+  function parse(buf) {
+    return new Promise((resolve, reject) => {
+      if (!window.THREE || !THREE.GLTFLoader) return reject(new Error("no loader"));
+      const head = new Uint8Array(buf, 0, 4), done = gltf => resolve(gltf.scene);
+      if (head[0] !== 0x50 || head[1] !== 0x4b) return new THREE.GLTFLoader().parse(buf, "", done, reject);
+      const files = fflate.unzipSync(new Uint8Array(buf)), urls = {}, tidy = path => decodeURIComponent(path).replace(/^\.?\//, "");
+      const main = Object.keys(files).find(name => /\.gltf$/i.test(name)); if (!main) return reject(new Error("no gltf in zip"));
+      const base = main.includes("/") ? main.slice(0, main.lastIndexOf("/") + 1) : "";
+      for (const name in files) if (name !== main) urls[name] = URL.createObjectURL(new Blob([files[name]]));
+      const manager = new THREE.LoadingManager(); manager.setURLModifier(u => urls[base + tidy(u)] || urls[tidy(u)] || u);
+      new THREE.GLTFLoader(manager).parse(fflate.strFromU8(files[main]), "", done, reject);
+    });
+  }
+  function credit(meta) {                                    // model names come from strangers, so build this with text nodes only
+    const pick = meta.picks[meta.at], box = $("credit"); box.textContent = ""; box.hidden = false;
+    const link = document.createElement("a"); link.href = pick.url; link.target = "_blank"; link.rel = "noopener"; link.textContent = pick.name;
+    box.append("3D model: ", link, ` by ${pick.author}. ${pick.license}. Provided by Sketchfab.`, document.createElement("br"));
+    const chip = (label, run) => { const b = document.createElement("button"); b.className = "chip"; b.textContent = label; b.onclick = run; box.append(b); };
+    if (meta.picks.length > 1) chip("Try another model", async () => { meta.at = (meta.at + 1) % meta.picks.length; meta.flip = false; store.set("model." + current, meta); await forget(current); location.reload(); });
+    chip("Flip the car around", () => { meta.flip = !meta.flip; store.set("model." + current, meta); location.reload(); });
+    $("splashCredit").textContent = `${pick.name} by ${pick.author} · Sketchfab`;
+  }
+  async function load(vin, info) {
+    let meta = store.get("model." + vin, null), buf = meta && await cached(vin);
+    if (!buf) {
+      if (!info.make || !(cfg.sketchfab || cfg.api)) return;
+      if (!meta) {
+        Splash.note("Finding your car");
+        const picks = await findModels(info, getJson); if (!picks.length) return;
+        meta = { picks, at: 0, flip: false };
+      }
+      for (let tries = 0; !buf && tries < meta.picks.length; tries++) {       // if one model won't download, move to the next best
+        const pick = meta.picks[meta.at];
+        try { buf = await download(pick, pct => Splash.note(`Downloading ${pick.name} · ${pct}%`)); }
+        catch (e) {
+          if (cfg.sketchfab && (e.status === 401 || e.status === 403)) { toast("Sketchfab didn't accept that token"); return; }
+          if (!cfg.sketchfab && [401, 404, 503].includes(e.status)) return;      // the API has no model route or no token yet: keep the built-in car
+          meta.at = (meta.at + 1) % meta.picks.length;
+        }
+      }
+      if (!buf) return;
+      await keep(vin, buf); store.set("model." + vin, meta);
+    }
+    Splash.note("Building the car");
+    Splash.setModel(await parse(buf), meta.flip, info.body); credit(meta); loaded = true;
+  }
+  return {
+    ensure(vin, info) {                                      // safe to call on every reading
+      if (current === vin && (busy || loaded)) return job;
+      current = vin; loaded = false; busy = true;
+      return job = load(vin, info || {}).catch(e => console.warn("3D car model:", e)).then(() => { busy = false; });
+    },
+  };
+})();
+
+// ---------- Loading screen: a 3D car spins on a turntable, then faces front and drives off down a road ----------
+const Splash = window.Splash = (() => {
+  const el = $("splash"), FACE = -Math.PI / 2 + 0.1;       // final heading: front toward the camera, a touch off-center
+  const MSGS = ["Starting up", "Contacting the API", "Reading vehicle data", "Syncing location", "Ready"];
+  let isReady = false, waits = 0, noteText = "", phase = "load", phaseT = performance.now(), t0 = phaseT, lastT = t0, g = null, done = false, spinFrom = 0, spinTo = 0;
+
+  // Smooth curve through a list of numbers, t from 0 to 1
+  function curve(v, t) {
+    const n = v.length - 1, f = Math.min(n - 1e-6, t * n), i = Math.floor(f), u = f - i;
+    const p0 = v[Math.max(0, i - 1)], p1 = v[i], p2 = v[i + 1], p3 = v[Math.min(n, i + 2)];
+    return 0.5 * (2 * p1 + (p2 - p0) * u + (2 * p0 - 5 * p1 + 4 * p2 - p3) * u * u + (3 * p1 - p0 - 3 * p2 + p3) * u * u * u);
+  }
+  // Skin a surface over a row of cross-sections (each one a closed ring of [x, y, z] points)
+  function loft(T, rings, mat) {
+    const n = rings[0].length, pos = [], idx = [];
+    rings.forEach(r => r.forEach(p => pos.push(p[0], p[1], p[2])));
+    for (let i = 0; i < rings.length - 1; i++) for (let j = 0; j < n; j++) {
+      const a = i * n + j, b = i * n + (j + 1) % n; idx.push(a, b, a + n, b, b + n, a + n);
+    }
+    [rings[0], rings[rings.length - 1]].forEach(r => {      // close both ends
+      const k = pos.length / 3, cy = r.reduce((sum, p) => sum + p[1], 0) / n;
+      r.forEach(p => pos.push(p[0], p[1], p[2])); pos.push(r[0][0], cy, 0);
+      for (let j = 0; j < n; j++) idx.push(k + n, k + j, k + (j + 1) % n);
+    });
+    const geo = new T.BufferGeometry();
+    geo.setAttribute("position", new T.Float32BufferAttribute(pos, 3)); geo.setIndex(idx); geo.computeVertexNormals();
+    return new T.Mesh(geo, mat);
+  }
+  const mirror = (x, half) => half.map(p => [x, p[1], p[0]]).concat(half.slice(1, -1).reverse().map(p => [x, p[1], -p[0]]));
+  function blob(T, stops) {                                  // soft round gradient, used for the shadow and the horizon glow
+    const cv = document.createElement("canvas"); cv.width = cv.height = 128; const c = cv.getContext("2d");
+    const gr = c.createRadialGradient(64, 64, 0, 64, 64, 64); stops.forEach((col, i) => gr.addColorStop(i / (stops.length - 1), col));
+    c.fillStyle = gr; c.fillRect(0, 0, 128, 128); return new T.CanvasTexture(cv);
+  }
+
+  function build() {
+    const T = window.THREE; if (!T) return null;
+    const col = hex => new T.Color(hex).convertSRGBToLinear();
+    const flatMat = (hex, extra) => new T.MeshBasicMaterial(Object.assign({ color: col(hex), toneMapped: false }, extra));
+    const canvas = $("gl"), renderer = new T.WebGLRenderer({ canvas, antialias: true, alpha: true });
+    renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2)); renderer.outputEncoding = T.sRGBEncoding; renderer.toneMapping = T.ACESFilmicToneMapping;
+    const scene = new T.Scene(); scene.fog = new T.Fog(col(0x292521), 12, 44);
+    const camera = new T.PerspectiveCamera(46, 1, 0.1, 200);
+
+    // Studio reflections: a dark room with a bright horizon and three light panels
+    const cv = document.createElement("canvas"); cv.width = 512; cv.height = 256; const c = cv.getContext("2d");
+    const gr = c.createLinearGradient(0, 0, 0, 256);
+    [[0, "#6b655c"], [0.4, "#26221e"], [0.5, "#fff6e0"], [0.58, "#141210"], [1, "#050505"]].forEach(q => gr.addColorStop(q[0], q[1]));
+    c.fillStyle = gr; c.fillRect(0, 0, 512, 256); c.fillStyle = "#fffdf6";
+    [[30, 40, 130, 34], [220, 26, 110, 30], [370, 46, 110, 32]].forEach(q => c.fillRect(q[0], q[1], q[2], q[3]));
+    const envTex = new T.CanvasTexture(cv); envTex.mapping = T.EquirectangularReflectionMapping; envTex.encoding = T.sRGBEncoding;
+    const pm = new T.PMREMGenerator(renderer); scene.environment = pm.fromEquirectangular(envTex).texture; pm.dispose();
+    scene.add(new T.AmbientLight(0xffffff, 0.3));
+    const key = new T.DirectionalLight(0xfff4e0, 1.6); key.position.set(4, 7, 6); scene.add(key);
+    const rim = new T.PointLight(col(0xfeae0f), 1.6, 26); rim.position.set(-5, 3, -5); scene.add(rim);
+
+    const paint = new T.MeshStandardMaterial({ color: col(0x5c574f), metalness: 0.8, roughness: 0.3, envMapIntensity: 1.5, side: T.DoubleSide });
+    const glass = new T.MeshStandardMaterial({ color: col(0x0b0a09), metalness: 1, roughness: 0.05, envMapIntensity: 1.6, side: T.DoubleSide });
+    const rubber = new T.MeshStandardMaterial({ color: col(0x121110), roughness: 0.9, metalness: 0 });
+    const alloy = new T.MeshStandardMaterial({ color: col(0xd8d5cd), metalness: 1, roughness: 0.28 });
+    const black = flatMat(0x060505), signal = flatMat(0xfeae0f);
+    const edge = new T.LineBasicMaterial({ color: col(0xfeae0f), toneMapped: false });
+    const car = new T.Group(), stock = new T.Group(); car.add(stock);      // stock = the built-in car
+
+    // Body: cross-sections from the tail (x = -2.3) to the nose (x = 2.3), smoothed into many thin slices.
+    // Over each axle the lower side lifts into a wheel arch.
+    const AXLES = [1.4, -1.4], R = 0.34, RA = 0.41;
+    const archAt = x => { let y = 0; for (const ax of AXLES) { const dx = Math.abs(x - ax); if (dx < RA) y = Math.max(y, R + Math.sqrt(RA * RA - dx * dx)); } return y; };
+    const B = { x: [-2.33, -2.30, -2.22, -2.05, -1.40, -0.50, 0.60, 1.40, 1.95, 2.18, 2.27, 2.315, 2.335],
+                w: [0.66, 0.76, 0.85, 0.90, 0.92, 0.92, 0.92, 0.915, 0.89, 0.86, 0.81, 0.73, 0.64],     // half width
+                lo: [0.46, 0.38, 0.31, 0.27, 0.24, 0.22, 0.22, 0.24, 0.25, 0.25, 0.27, 0.31, 0.36],     // underside
+                hi: [0.86, 0.91, 0.94, 0.955, 0.955, 0.95, 0.94, 0.90, 0.84, 0.79, 0.75, 0.71, 0.67],   // trunk, shoulder and hood height
+                cr: [0.01, 0.02, 0.03, 0.03, 0.03, 0.03, 0.04, 0.06, 0.06, 0.05, 0.03, 0.02, 0.01] };   // crown across the middle
+    const bodyRings = [], N = 200;
+    for (let i = 0; i <= N; i++) {
+      const t = i / N, x = curve(B.x, t), w = Math.min(0.925, curve(B.w, t)), lo = curve(B.lo, t), hi = curve(B.hi, t), cr = curve(B.cr, t);
+      const sill = Math.max(lo, archAt(x)), round = sill > lo + 0.1 ? 0.03 : 0.17 - 1.4 * (sill - lo);
+      const mid = Math.max((lo + hi) / 2 + 0.05, sill + round + 0.03);
+      bodyRings.push(mirror(x, [[0, lo], [0.56 * w, lo], [0.57 * w, sill], [0.92 * w, sill + 0.3 * round], [w, sill + round], [w, mid], [0.985 * w, Math.max(mid + 0.01, hi - 0.07)], [0.9 * w, hi - 0.01], [0.5 * w, hi + 0.7 * cr], [0, hi + cr]]));
+    }
+    stock.add(loft(T, bodyRings, paint));
+    // Cabin: dark glass, narrower at the roof than at the shoulder
+    const G = { x: [-1.50, -1.25, -0.80, -0.25, 0.25, 0.75, 1.02], top: [0.94, 1.12, 1.37, 1.43, 1.41, 1.12, 0.90],
+                wt: [0.76, 0.72, 0.62, 0.61, 0.61, 0.68, 0.76], wb: [0.82, 0.83, 0.84, 0.84, 0.84, 0.84, 0.82] };
+    const cabRings = [], M = 40;
+    for (let i = 0; i <= M; i++) {
+      const t = i / M, x = curve(G.x, t), top = Math.max(0.9, curve(G.top, t)), wt = curve(G.wt, t), wb = curve(G.wb, t);
+      cabRings.push(mirror(x, [[0, 0.8], [wb, 0.8], [wb, 0.9], [wt, Math.max(0.9, top - 0.05)], [0.8 * wt, top], [0, top + 0.012]]));
+    }
+    stock.add(loft(T, cabRings, glass));
+    // Hi-vis lines along the shoulders and the roof
+    const trace = (rings, j, lift) => { const pts = rings.map(r => new T.Vector3(r[j][0], r[j][1] + lift, r[j][2] * 1.006)); stock.add(new T.Line(new T.BufferGeometry().setFromPoints(pts), edge)); };
+    trace(bodyRings, 6, 0.004); trace(bodyRings, 12, 0.004); trace(cabRings, 3, 0.006); trace(cabRings, 7, 0.006);
+
+    // Wheels, each in front of a dark liner that fills its arch
+    const wheels = [];
+    const liner = new T.Shape(); liner.moveTo(-R, -0.1); liner.lineTo(-R, 0); liner.lineTo(-RA + 0.004, 0); liner.absarc(0, 0, RA - 0.004, Math.PI, 0, true); liner.lineTo(R, 0); liner.lineTo(R, -0.1); liner.lineTo(-R, -0.1);
+    const linerGeo = new T.ExtrudeGeometry(liner, { depth: 0.25, bevelEnabled: false, curveSegments: 24 });
+    const dishMat = new T.MeshStandardMaterial({ color: col(0x1c1917), metalness: 0.7, roughness: 0.45 });
+    for (const x of AXLES) for (const side of [1, -1]) {
+      const well = new T.Mesh(linerGeo, black); well.position.set(x, R, side > 0 ? 0.45 : -0.70); stock.add(well);
+      const w = new T.Group(); w.position.set(x, R, side * 0.795);
+      const tire = new T.CylinderGeometry(R, R, 0.24, 36); tire.rotateX(Math.PI / 2); w.add(new T.Mesh(tire, rubber));
+      const dish = new T.CylinderGeometry(0.235, 0.235, 0.25, 30); dish.rotateX(Math.PI / 2); w.add(new T.Mesh(dish, dishMat));
+      for (let k = 0; k < 5; k++) { const sp = new T.Mesh(new T.BoxGeometry(0.21, 0.045, 0.02), alloy); const a = k * Math.PI * 2 / 5; sp.position.set(Math.cos(a) * 0.115, Math.sin(a) * 0.115, side * 0.128); sp.rotation.z = a; w.add(sp); }
+      const hub = new T.CylinderGeometry(0.05, 0.05, 0.27, 12); hub.rotateX(Math.PI / 2); w.add(new T.Mesh(hub, alloy));
+      const ringGlow = new T.Mesh(new T.TorusGeometry(0.238, 0.007, 6, 40), signal); ringGlow.position.z = side * 0.126; w.add(ringGlow);
+      stock.add(w); wheels.push(w);
+    }
+    // A gloss panel covers each end, and carries the lights
+    const panel = (ring, dir) => { const n = ring.length, cy = ring.reduce((sum, q) => sum + q[1], 0) / n;
+      const shrink = (k, dx) => ring.map(q => [q[0] + dir * dx, cy + (q[1] - cy) * k, q[2] * k]);
+      stock.add(loft(T, [shrink(0.97, -0.02), shrink(0.93, 0.012)], glass)); return cy; };
+    const noseY = panel(bodyRings[N], 1), tailY = panel(bodyRings[0], -1);
+    const white = flatMat(0xffffff), red = flatMat(0xee2b35);
+    const bar = (m, x, y, len, h) => { const o = new T.Mesh(new T.BoxGeometry(0.02, h, len), m); o.position.set(x, y, 0); stock.add(o); return o; };
+    bar(white, 2.345, noseY + 0.085, 1.02, 0.022);                                  // light bar
+    for (const side of [1, -1]) bar(signal, 2.345, noseY + 0.05, 0.3, 0.012).position.z = side * 0.36;      // hi-vis running lights
+    bar(red, -2.34, tailY + 0.1, 1.1, 0.026);
+    const shadowTex = blob(T, ["rgba(0,0,0,.9)", "rgba(0,0,0,.55)", "rgba(0,0,0,0)"]);
+    const shadow = new T.Mesh(new T.PlaneGeometry(6.4, 3.1), new T.MeshBasicMaterial({ map: shadowTex, transparent: true, depthWrite: false, toneMapped: false }));
+    shadow.rotation.x = -Math.PI / 2; shadow.position.y = 0.006; shadow.renderOrder = 3; car.add(shadow);
+    car.rotation.y = 0.7; scene.add(car);
+
+    // Turntable, shown while loading
+    const table = new T.Group(); scene.add(table);
+    const tableMat = flatMat(0xfeae0f, { transparent: true, opacity: 1, side: T.DoubleSide, depthWrite: false });
+    const discMat = flatMat(0xf5f4f1, { transparent: true, opacity: 0.05, side: T.DoubleSide, depthWrite: false });
+    const flatOn = (geo, m, y) => { const o = new T.Mesh(geo, m); o.rotation.x = -Math.PI / 2; o.position.y = y; table.add(o); return o; };
+    flatOn(new T.CircleGeometry(2.9, 72), discMat, 0.001); flatOn(new T.RingGeometry(2.87, 2.93, 96), tableMat, 0.002);
+    for (let i = 0; i < 36; i++) { const tick = flatOn(new T.PlaneGeometry(i % 3 ? 0.1 : 0.22, 0.02), discMat.clone(), 0.002); tick.material.opacity = 0.5; const a = i * Math.PI / 18; tick.position.set(Math.cos(a) * 3.14, 0.002, Math.sin(a) * 3.14); tick.rotation.z = -a; table.userData.ticks = (table.userData.ticks || []).concat(tick.material); }
+
+    // Road, hidden until loading finishes. It runs along the car's final heading.
+    const road = new T.Group(); road.rotation.y = FACE; scene.add(road);
+    const fade = [], moving = [];
+    const mat = (hex, to, extra) => { const m = flatMat(hex, Object.assign({ transparent: true, opacity: 0, depthWrite: false }, extra)); fade.push([m, to]); return m; };
+    const strip = (len, wid, m, x, y, z, order) => { const o = new T.Mesh(new T.PlaneGeometry(len, wid), m); o.rotation.x = -Math.PI / 2; o.position.set(x, y, z); o.renderOrder = order; road.add(o); return o; };
+    strip(240, 10.4, mat(0x161412, 1), 0, 0, 0, 0);
+    strip(240, 0.11, mat(0xfeae0f, 1), 0, 0.002, -5.0, 1); strip(240, 0.11, mat(0xf5f4f1, 0.9), 0, 0.002, 5.0, 1);   // yellow on the driver's left, white on the right
+    const dashMat = mat(0xf5f4f1, 0.85);
+    for (let i = 0; i < 30; i++) for (const z of [1.75, -1.75]) moving.push(strip(1.7, 0.1, dashMat, -60 + i * 4, 0.003, z, 1));
+    const postMat = mat(0x403d37, 1), lampMat = mat(0xffc24a, 1);
+    for (let i = 0; i < 12; i++) for (const z of [6.3, -6.3]) {
+      const post = new T.Group(); post.position.set(-60 + i * 10, 0, z);
+      const pole = new T.Mesh(new T.CylinderGeometry(0.035, 0.05, 3.2, 6), postMat); pole.position.y = 1.6; post.add(pole);
+      const arm = new T.Mesh(new T.BoxGeometry(0.05, 0.05, 0.8), postMat); arm.position.set(0, 3.2, z > 0 ? -0.38 : 0.38); post.add(arm);
+      const lamp = new T.Mesh(new T.BoxGeometry(0.12, 0.04, 0.34), lampMat); lamp.position.set(0, 3.17, z > 0 ? -0.62 : 0.62); post.add(lamp);
+      road.add(post); moving.push(post);
+    }
+    const glow = new T.Sprite(new T.SpriteMaterial({ map: blob(T, ["rgba(255,255,255,.9)", "rgba(255,255,255,.22)", "rgba(255,255,255,0)"]), color: col(0xfeae0f), transparent: true, opacity: 0, blending: T.AdditiveBlending, fog: false, depthWrite: false, toneMapped: false }));
+    glow.position.set(-Math.cos(FACE) * 90, 0.5, Math.sin(FACE) * 90); glow.scale.set(60, 9, 1); glow.renderOrder = -1; scene.add(glow); fade.push([glow.material, 0.55]);
+
+    let cw = 0, ch = 0, fit = 12;
+    const size = () => { const w = canvas.clientWidth, h = canvas.clientHeight; if (!w || !h || (w === cw && h === ch)) return; cw = w; ch = h;
+      renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix();
+      fit = Math.max(9, 2.7 / (Math.tan(camera.fov * Math.PI / 360) * camera.aspect)); };   // far enough back to fit the car side-on
+    const view = k => { size(); const d = fit + (8.7 - fit) * k, h = 2.7 + (1.35 - 2.7) * k, look = 0.3 + (0.95 - 0.3) * k;
+      camera.position.set(0, h, d); camera.lookAt(0, look, 0); scene.fog.near = d + 4; scene.fog.far = d + 46; };
+    const tableFade = k => { tableMat.opacity = k; discMat.opacity = 0.05 * k; table.userData.ticks.forEach(m => m.opacity = 0.5 * k); };
+    view(0);
+    // Swap in a downloaded model: lay it along the car's length, point its nose forward, and size it like the stock car
+    let custom = null;
+    function setModel(root, flip, body) {
+      const holder = new T.Group(), turn = new T.Group(); holder.add(turn); turn.add(root);
+      const measure = () => { holder.updateMatrixWorld(true); const box = new T.Box3().setFromObject(turn); return { box, size: box.getSize(new T.Vector3()), mid: box.getCenter(new T.Vector3()) }; };
+      let m = measure(); if (!isFinite(m.size.x) || m.size.x + m.size.z <= 0) return;
+      if (m.size.z > m.size.x) { turn.rotation.y = Math.PI / 2; m = measure(); }
+      // Which end is the front? Part names say so on many models ("wheel_front_left"). Failing that, the cabin sits behind the middle on most cars.
+      const front = [], rear = [], high = [], point = new T.Vector3(), roofLine = m.box.min.y + 0.72 * m.size.y;
+      root.traverse(o => {
+        const name = (o.name || "").toLowerCase();
+        if (o !== root && /front|hood|bonnet|headlight|grill|windshield|(^|[^a-z])f[lr]([^a-z]|$)/.test(name)) front.push(new T.Box3().setFromObject(o).getCenter(point).x);
+        else if (o !== root && /rear|back|trunk|tail|boot|exhaust|(^|[^a-z])r[lr]([^a-z]|$)/.test(name)) rear.push(new T.Box3().setFromObject(o).getCenter(point).x);
+        const pos = o.isMesh && o.geometry.attributes.position; if (!pos) return;
+        for (let i = 0, step = Math.max(1, Math.floor(pos.count / 300)); i < pos.count; i += step) { point.fromBufferAttribute(pos, i).applyMatrix4(o.matrixWorld); if (point.y > roofLine) high.push(point.x); }
+      });
+      const avg = list => list.reduce((sum, x) => sum + x, 0) / list.length;
+      let nose = 1;
+      if (front.length && rear.length && Math.abs(avg(front) - avg(rear)) > 0.05 * m.size.x) nose = Math.sign(avg(front) - avg(rear));
+      else if (high.length > 8 && Math.abs(avg(high) - m.mid.x) > 0.015 * m.size.x) nose = (/pickup|truck/i.test(body || "") ? 1 : -1) * Math.sign(avg(high) - m.mid.x);
+      if ((nose < 0) !== !!flip) { turn.rotation.y += Math.PI; m = measure(); }
+      const k = 4.6 / m.size.x; holder.scale.setScalar(k); holder.position.set(-m.mid.x * k, -m.box.min.y * k, -m.mid.z * k);
+      if (custom) car.remove(custom); custom = holder; car.add(holder); stock.visible = false;
+    }
+    return { renderer, scene, camera, car, wheels, moving, fade, tableFade, view, setModel };
+  }
+  try { g = build(); } catch (e) { console.warn("3D loading screen unavailable:", e); g = null; }
+  if (!g) { $("gl").remove(); $("stage").insertAdjacentHTML("beforeend", `<div class="flat">${LINE_ART}</div>`); }
+
+  function to(next) { phase = next; phaseT = performance.now(); }
+  const ease = k => k < 0.5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2;
+  function frame(now) {
+    if (done) return;
+    const dt = Math.min(0.05, (now - lastT) / 1000), k = ms => Math.min(1, (now - phaseT) / ms); lastT = now;
+    let speed = 0, cam = 0;                                  // road speed under the car, and how far the camera has moved in
+    if (phase === "load") {
+      const p = Math.min(0.9, (now - t0) / 2800 * 0.9);
+      $("lbar").style.width = p * 100 + "%"; $("lpct").textContent = Math.round(p * 100) + "%";
+      $("lmsg").textContent = noteText || MSGS[Math.min(3, Math.floor(p * 4.4))];
+      if (g) g.car.rotation.y += dt * 0.95;
+      if ((isReady && !waits && now - t0 > 2800) || now - t0 > (waits ? 30000 : 7000)) {   // done, or stop waiting (longer while a model downloads)
+        $("lbar").style.width = "100%"; $("lpct").textContent = "100%"; $("lmsg").textContent = MSGS[4];
+        if (g) { spinFrom = g.car.rotation.y; spinTo = FACE + Math.ceil((spinFrom - FACE) / (2 * Math.PI)) * 2 * Math.PI; if (spinTo - spinFrom < 1.5) spinTo += 2 * Math.PI; }
+        el.classList.add("drive"); to("turn");
+      }
+    } else if (phase === "turn") {                            // swing round to face front while the road fades in
+      const e = ease(k(1500)); cam = e;
+      if (g) { g.car.rotation.y = spinFrom + (spinTo - spinFrom) * e; g.fade.forEach(([m, o]) => m.opacity = o * e); g.tableFade(1 - e); }
+      speed = 5 * e; if (k(1500) === 1) to("drive");
+    } else if (phase === "drive") {                           // pick up speed
+      cam = 1; speed = 5 + 17 * k(1900);
+      if (g) g.car.position.y = Math.sin(now / 60) * 0.004;
+      if (k(1900) === 1) { el.classList.add("gone"); to("exit"); }
+    } else if (phase === "exit") {                            // pull away past the camera as the dashboard fades in
+      cam = 1; speed = 24; const e = k(750) * k(750);
+      if (g) { g.car.position.x = Math.cos(FACE) * e * 8; g.car.position.z = -Math.sin(FACE) * e * 8; }
+      if (k(750) === 1) { done = true; el.remove(); if (g) g.renderer.dispose(); return; }
+    }
+    if (g) {
+      g.view(cam);
+      g.wheels.forEach(w => w.rotation.z -= speed * dt / 0.34);
+      g.moving.forEach(o => { o.position.x -= speed * dt; if (o.position.x < -60) o.position.x += 120; });
+      g.renderer.render(g.scene, g.camera);
+    }
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+  el.onclick = () => { if (phase !== "exit") { el.classList.add("drive", "gone"); to("exit"); } };   // tap to skip
+
+  return {
+    ready() { isReady = true; },
+    wait() { waits++; }, done() { waits = Math.max(0, waits - 1); if (!waits) noteText = ""; },      // hold the loading screen while the car model loads
+    note(text) { if (phase === "load") noteText = text; },
+    setModel(root, flip, body) { if (g) try { g.setModel(root, flip, body); } catch (e) { console.warn("3D car model:", e); } },
+  };
+})();
+
+// ---------- Go ----------
+buildRoad(); buildTiles(); buildGauge(); buildStats(); showCar("");
+const lastVin = store.get("lastVin." + cfg.device, "");
+if (lastVin && store.get("model." + lastVin, null)) { Splash.wait(); CarModel.ensure(lastVin, store.get("car." + lastVin, {})).then(() => Splash.done()); }
+if (cfg.api && cfg.device && (ticket || cfg.key)) start(); else { Splash.ready(); openSetup(); }
+</script>
+</body>
+</html>

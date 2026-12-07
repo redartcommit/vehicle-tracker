@@ -1,0 +1,57 @@
+# Dashboard
+
+A live, phone-style dashboard for the vehicle tracker (SAMMY Telematics). One page, no build step.
+
+## Run it
+
+    cd dashboard
+    python3 -m http.server 8000
+
+Open http://localhost:8000, tap the gear, and enter the API URL and your personal read key.
+Both are saved only in that browser. The page polls `/vehicles/{id}/status` every 5 seconds
+and `/vehicles/{id}/trips/latest` every minute.
+
+## Open it from Claude
+
+Ask Claude for the dashboard and the MCP tool `get_dashboard_link` answers with a link like
+
+    https://<where this page is hosted>/#api=<API URL>&v=<vehicle>&t=<ticket>
+
+The ticket is a pass for that one vehicle that the API signs and that stops working after 15 minutes.
+The page reads it, wipes it from the address bar, and keeps it only for that browser tab. No keys are typed and none live in this page.
+The Connection sheet (gear) still works for your own read key.
+
+## Screens
+
+- **Loading:** a 3D car spins on a turntable while the first reading loads, then faces front and drives off down a road. Tap to skip.
+- **Home:** the car, fault codes, fuel, four live readings (tap Customize to choose them) and a map.
+- **Live:** speed and RPM gauge, coolant, battery, fuel flow and a speed history.
+- **Trip Data:** tap the fuel card. Shows the overview and the latest trip.
+
+## Look
+
+Warm charcoal, off-white and one hi-vis yellow (`#feae0f`) kept for the live data, with wide uppercase
+headings and small monospace labels. The fonts are Archivo and JetBrains Mono, both open fonts, in `fonts/`.
+The built-in 3D car is drawn in code with three.js (loaded from cdnjs and jsDelivr). The map uses Leaflet and OpenStreetMap tiles.
+
+## 3D model of the actual car
+
+The page finds a 3D model of the car by itself. The Sketchfab token lives on the API (`SKETCHFAB_TOKEN`), and the page asks the API
+for each download link, so the token never reaches the browser. A token typed into the Connection sheet also works, for local use.
+
+1. It reads the VIN from the latest reading and decodes make, model and year (NHTSA).
+2. It searches Sketchfab's free downloadable models and scores them: the make must match, then the model counts most, then the closest year. Parts, logos, wrecks and race versions are pushed down.
+3. It downloads the best match, keeps it in the browser's cache for that VIN, and shows it on the loading screen. Later visits make no Sketchfab calls.
+
+Under the map, "Try another model" moves to the next best match and "Flip the car around" fixes a model that faces backward.
+The credit line there names the model, its author and its license, which Sketchfab's terms require.
+Only the make, model and year go to Sketchfab, never the VIN. Without a token on either side, or if nothing matches, the built-in sedan is shown.
+
+## Car image
+
+Without an image, the home screen draws line art. To generate a picture of the actual car from its VIN:
+
+    export OPENAI_API_KEY=...
+    python3 make_car_image.py <VIN> --color "your paint color"
+
+It saves `cars/<VIN>.png`, which the page picks up on reload. `cars/` is ignored by Git, because the file name is the full VIN.

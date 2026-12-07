@@ -24,6 +24,16 @@ variable "mcp_read_key_hash" {
   sensitive = true
 }
 
+variable "ticket_secret" {
+  type      = string
+  sensitive = true
+}
+
+variable "sketchfab_token" {
+  type      = string
+  sensitive = true
+}
+
 # ---------- Storage ----------
 resource "aws_dynamodb_table" "telematics" {
   name         = "${local.project}-telematics"
@@ -123,7 +133,9 @@ resource "aws_lambda_function" "api" {
       STORE_DB        = "dynamo"
       TELEMATICS_TABLE = aws_dynamodb_table.telematics.name
       DEVICES_TABLE   = aws_dynamodb_table.devices.name
-            READ_KEY_HASHES = "${var.read_key_hash},${var.mcp_read_key_hash}"
+      READ_KEY_HASHES = "${var.read_key_hash},${var.mcp_read_key_hash}"
+      TICKET_SECRET   = var.ticket_secret
+      SKETCHFAB_TOKEN = var.sketchfab_token
     }
   }
 
@@ -137,7 +149,7 @@ resource "aws_apigatewayv2_api" "http" {
   cors_configuration {
     allow_origins = ["*"]
     allow_methods = ["GET"]
-    allow_headers = ["x-api-key"]
+    allow_headers = ["x-api-key", "authorization"]
     max_age       = 3600
   }
 }
