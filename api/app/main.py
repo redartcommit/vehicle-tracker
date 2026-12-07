@@ -21,7 +21,7 @@ app = FastAPI(title="Sammy Telemetry API", version="0.1.0")
 # API Gateway passes that question through to us, so the app has to answer it.
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=["https://sammy-telematics.surge.sh", "http://localhost:8000"],
     allow_methods=["GET"],
     allow_headers=["x-api-key", "authorization"],
     max_age=3600,

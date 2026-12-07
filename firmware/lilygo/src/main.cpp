@@ -8,9 +8,12 @@
 #include "gps.h"
 #include "api.h"
 #include "aws_root_ca.h"
+#include "secrets.h"
+#include "secrets_iot.h"
 
 
 String vin;   // read once at startup; it never changes
+bool iotUp = false;   // true once the board is connected to AWS IoT Core
 
 void printCodes(const char* label, String* codes, int n) {
   Serial.printf("%s: %d", label, n);
@@ -24,27 +27,25 @@ void setup() {
   Serial.begin(115200);
 
   if (!ELM_USE_BLE) {
-  WiFi.begin(WIFI_SSID, WIFI_PASS);
-  Serial.print("Connecting to WiFi");
-  while (WiFi.status() != WL_CONNECTED) { delay(500); Serial.print("."); }
-  Serial.println("\nWiFi connected: " + WiFi.localIP().toString());
-}
+    WiFi.begin(WIFI_SSID, WIFI_PASS);
+    Serial.print("Connecting to WiFi");
+    while (WiFi.status() != WL_CONNECTED) { delay(500); Serial.print("."); }
+    Serial.println("\nWiFi connected: " + WiFi.localIP().toString());
+  }
 
-  elmConnect();
-
-  vin = readVin();
-  Serial.println("VIN: " + (vin.length() ? vin : String("not available")));
-
+  // 1. Network first. None of this needs the car, so the tracker comes online before the ELM answers.
   modemPowerOn();
   gpsOn();
-  Serial.println("Modem ready, waiting for GPS fix...");
-
   bool cell = cellularConnect();
   Serial.println(cell ? "Cellular: connected" : "Cellular: FAILED");
   if (cell) Serial.println(modemLoadCaCert(AWS_ROOT_CA) ? "CA loaded on modem" : "CA load FAILED");
+  iotUp = cell && mqttConnect(IOT_ENDPOINT, DEVICE_ID, IOT_CERT, IOT_KEY);
+  Serial.println(iotUp ? "AWS IoT: connected" : "AWS IoT: FAILED");
 
-    Serial.println(sendAT("AT+SHCONF=?"));
-    Serial.println(sendAT("AT+CGMR"));
+  // 2. Then the car.
+  elmConnect();
+  vin = readVin();
+  Serial.println("VIN: " + (vin.length() ? vin : String("not available")));
 }
 
 // ---------- Loop: runs forever ----------

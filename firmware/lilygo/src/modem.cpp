@@ -141,3 +141,52 @@ int modemPost(const String& host, const char* path, const String& body, const ch
   int c2 = r.indexOf(',', c1 + 1);
   return r.substring(c1 + 1, c2).toInt();   // the HTTP status
 }
+
+// Write a text file into the modem's file system. Call between AT+CFSINIT and AT+CFSTERM.
+static bool writeFile(const char* name, const char* text) {
+  modem.print(String("AT+CFSWFILE=3,\"") + name + "\",0," + strlen(text) + ",10000\r\n");
+  if (waitFor("DOWNLOAD", 5000).indexOf("DOWNLOAD") < 0) return false;
+  modem.print(text);
+  return waitFor("OK", 10000).indexOf("OK") >= 0;
+}
+
+bool mqttConnect(const char* endpoint, const char* clientId, const char* cert, const char* key) {
+  // 1. Put this board's certificate and private key on the modem, and pair them up
+  sendAT("AT+CFSINIT");
+  bool saved = writeFile("device.crt", cert) && writeFile("device.key", key);
+  sendAT("AT+CFSTERM");
+  if (!saved) { Serial.println("Couldn't save the certificate on the modem"); return false; }
+  Serial.println("Convert: " + sendAT("AT+CSSLCFG=\"convert\",1,\"device.crt\",\"device.key\""));
+
+  // 2. TLS settings. The modem keeps several TLS profiles ("contexts"), and which one MQTT reads
+  //    depends on the firmware, so set all three: TLS 1.2 (AWS refuses older), skip the clock check, and SNI.
+  for (int ctx = 0; ctx <= 2; ctx++) {
+    String c = String(ctx);
+    sendAT("AT+CSSLCFG=\"sslversion\"," + c + ",3");
+    sendAT("AT+CSSLCFG=\"ignorertctime\"," + c + ",1");
+    sendAT("AT+CSSLCFG=\"sni\"," + c + ",\"" + String(endpoint) + "\"");
+  }
+
+  // 3. Where to connect and who we are
+  sendAT("AT+SMDISC");   // drop a connection left over from before a re-flash
+  sendAT("AT+SMCONF=\"URL\",\"" + String(endpoint) + "\",8883");
+  sendAT("AT+SMCONF=\"CLIENTID\",\"" + String(clientId) + "\"");
+  sendAT("AT+SMCONF=\"KEEPTIME\",60");
+  sendAT("AT+SMCONF=\"CLEANSS\",1");
+
+  // 4. Connect. The TLS handshake happens here, once, instead of on every send
+  sendAT("AT+CMEE=2");                                  // spell out errors instead of a bare ERROR
+  Serial.println("Firmware: " + sendAT("AT+CGMR"));     // modem firmware version, for troubleshooting
+  String r = sendAT("AT+SMCONN", 30000);
+  Serial.println("SMCONN: " + r);
+  return r.indexOf("OK") >= 0;
+}
+
+bool mqttPublish(const char* topic, const String& message) {
+  modem.print("AT+SMPUB=\"" + String(topic) + "\"," + message.length() + ",1,0\r\n");
+  if (waitFor(">", 5000).indexOf(">") < 0) return false;   // the modem asks for the message
+  modem.print(message);
+  String r = waitFor("OK", 10000);
+  Serial.println("SMPUB: " + r);
+  return r.indexOf("OK") >= 0;
+}

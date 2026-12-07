@@ -322,7 +322,7 @@ try {
   }
   ticket = sessionStorage.getItem("vt.ticket") || "";
 } catch {}
-const POLL_MS = 5000, TRIP_MS = 60000, FRESH_S = 90;
+const POLL_MS = 3000, TRIP_MS = 60000, FRESH_S = 90;
 
 // ---------- Readings the dashboard can show ----------
 const cToF = c => c * 9 / 5 + 32;
@@ -458,8 +458,37 @@ function showMap(lat, lon) {
     map = L.map("map", { zoomControl: false, dragging: false, scrollWheelZoom: false, doubleClickZoom: false, touchZoom: false, keyboard: false }).setView([lat, lon], 15);
     L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { attribution: "© OpenStreetMap" }).addTo(map);
     pin = L.marker([lat, lon], { icon: L.divIcon({ className: "", html: '<div class="pin"></div>', iconSize: [16, 16], iconAnchor: [8, 8] }) }).addTo(map);
-  } else { pin.setLatLng([lat, lon]); map.panTo([lat, lon], { animate: true, duration: 1 }); }
+  } else glide(pin.getLatLng(), L.latLng(lat, lon));
 }
+// Slide the pin from its old spot to the new one, with the map following, so the car moves instead of jumping.
+let glideId = 0;
+function glide(from, to) {
+  const id = ++glideId, t0 = performance.now(), ms = 2500;
+  const step = now => {
+    if (id !== glideId) return;                              // a newer position arrived: that glide takes over
+    const k = Math.min(1, (now - t0) / ms), e = k * (2 - k);  // ease out
+    const at = L.latLng(from.lat + (to.lat - from.lat) * e, from.lng + (to.lng - from.lng) * e);
+    pin.setLatLng(at); map.setView(at, map.getZoom(), { animate: false });
+    if (k < 1) requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+}
+
+// ---------- How fresh the data is: runs on every reading and once a second in between ----------
+let notice = "";                                             // a problem to show instead, e.g. "Can't reach the API"
+function showAge() {
+  if (notice) { $("upd").textContent = notice; $("dot").classList.remove("live"); return; }
+  if (!last) return;
+  const s = last, age = (Date.now() - new Date(s.time).getTime()) / 1000, fresh = age < FRESH_S;
+  const moving = fresh && s.speedMph > 1, engineOn = fresh && s.rpm > 0;
+  const state = moving ? "Driving now" : engineOn ? "Engine running" : "Live";
+  const secs = Math.max(0, Math.round(age)), when = new Date(s.time);
+  $("upd").textContent = fresh ? `${state} · updated ${secs}s ago`
+    : "Last seen " + ago(age) + " · " + when.toLocaleString("en-US", { month: "numeric", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" });
+  $("dot").classList.toggle("live", fresh); $("dot2").classList.toggle("live", fresh);
+  $("liveState").textContent = fresh ? `${moving ? "Driving" : engineOn ? "Engine running" : "Connected"} · ${secs}s ago` : "Parked · last seen " + ago(age);
+}
+setInterval(showAge, 1000);
 
 // ---------- Render a status ----------
 let last = null, history = [], currentVin = "";
@@ -483,11 +512,7 @@ async function render(s) {
 
   // Hero
   tween($("odo"), s.odometerMiles, 0);
-  const when = new Date(s.time);
-  $("upd").textContent = fresh ? (moving ? "Driving now" : engineOn ? "Engine running" : "Live") + " · " + when.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })
-    : "Last seen " + ago(age) + " · " + when.toLocaleString("en-US", { month: "numeric", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" });
-  $("dot").classList.toggle("live", fresh); $("dot2").classList.toggle("live", fresh);
-  $("liveState").textContent = fresh ? (moving ? "Driving" : engineOn ? "Engine running" : "Connected") : "Parked · last seen " + ago(age);
+  showAge();
   const hero = $("hero");
   hero.classList.toggle("moving", moving);
   hero.style.setProperty("--play", moving ? "running" : "paused");
@@ -562,16 +587,17 @@ function renderTrip(t) {
 // ---------- Polling ----------
 let pollTimer, tripTimer, failures = 0;
 async function poll() {
-  try { await render(await api(`/vehicles/${encodeURIComponent(cfg.device)}/status`)); failures = 0; Splash.ready(); }
+  try { const s = await api(`/vehicles/${encodeURIComponent(cfg.device)}/status`); notice = ""; failures = 0; await render(s); Splash.ready(); }
   catch (e) {
     Splash.ready();
     if (e.status === 401 && ticket) {                         // the pass ran out: drop it and say so
       stop(); ticket = ""; try { sessionStorage.removeItem("vt.ticket"); } catch {}
-      $("dot").classList.remove("live"); $("upd").textContent = "This link has expired"; toast("Link expired. Ask Claude for a new one."); return;
+      notice = "This link has expired"; showAge(); toast("Link expired. Ask Claude for a new one."); return;
     }
     if (e.status === 401 || e.status === 503) { stop(); openSheet("setup"); $("setupErr").textContent = "The read key was rejected."; return; }
-    if (e.status === 404) $("upd").textContent = "No readings from this vehicle yet";
-    else if (++failures >= 2) { $("upd").textContent = "Can't reach the API, retrying…"; $("dot").classList.remove("live"); }
+    if (e.status === 404) notice = "No readings from this vehicle yet";
+    else if (++failures >= 2) notice = "Can't reach the API, retrying…";
+    showAge();
     if (last) render(last);                  // keep "last seen" ticking
   }
 }
@@ -581,7 +607,7 @@ async function pollTrip() {
 }
 function stop() { clearInterval(pollTimer); clearInterval(tripTimer); }
 function start() {
-  stop(); history = []; last = null; render.themed = false;
+  stop(); history = []; last = null; notice = ""; render.themed = false;
   poll(); pollTrip();
   pollTimer = setInterval(poll, POLL_MS); tripTimer = setInterval(pollTrip, TRIP_MS);
 }
@@ -666,12 +692,16 @@ function scoreModel(m, car) {
   let s = 100;
   if (car.models.some(a => mentions(name, a))) s += 60; else if (car.models.some(a => mentions(text, a))) s += 50;
   const years = (m.name.match(/\b(19[5-9]\d|20[0-4]\d)\b/g) || []).map(Number);
-  if (car.year && years.length) s += Math.max(0, 20 - 2 * Math.min(...years.map(y => Math.abs(y - car.year))));
+  if (car.year && years.length) s += Math.max(0, 20 - 4 * Math.min(...years.map(y => Math.abs(y - car.year))));   // each year off costs 4
   if (NOT_A_CAR.test(name)) s -= 70;
   if (!OTHER_BODY.test(norm(car.body)) && OTHER_BODY.test(name)) s -= 30;
   if (MODIFIED.test(name)) s -= 12;                                            // prefer the stock car
-  s += Math.min(8, Math.log10(1 + (m.likeCount || 0)) * 3);                    // well-liked models tend to be cleaner
-  s -= Math.min(6, glb.size / 8e6);                                            // lighter files load faster on a phone
+  // Quality: models other people liked and looked at, with real textures, tend to be the well-made ones.
+  s += Math.min(10, Math.log10(1 + (m.likeCount || 0)) * 4);                  // 9 likes ≈ +4, 99 likes ≈ +8
+  s += Math.min(6, Math.log10(1 + (m.viewCount || 0)) * 1.5);                  // 1,000 views ≈ +4.5
+  if (glb.textureCount > 0) s += 4;                                            // painted, not just flat colors
+  if (m.staffpickedAt) s += 5;                                                 // Sketchfab staff chose it
+  if (glb.size > 40e6) s -= 3;                                                 // only very large files lose points
   return s;
 }
 async function findModels(car, getJson) {
@@ -933,9 +963,36 @@ const Splash = window.Splash = (() => {
     // Swap in a downloaded model: lay it along the car's length, point its nose forward, and size it like the stock car
     let custom = null;
     function setModel(root, flip, body) {
-      const holder = new T.Group(), turn = new T.Group(); holder.add(turn); turn.add(root);
+      // holder: size and place.  turn: point the nose forward.  stand: stand the car up.
+      const holder = new T.Group(), turn = new T.Group(), stand = new T.Group();
+      holder.add(turn); turn.add(stand); stand.add(root);
       const measure = () => { holder.updateMatrixWorld(true); const box = new T.Box3().setFromObject(turn); return { box, size: box.getSize(new T.Vector3()), mid: box.getCenter(new T.Vector3()) }; };
-      let m = measure(); if (!isFinite(m.size.x) || m.size.x + m.size.z <= 0) return;
+      const tip = (axis, angle) => stand.quaternion.premultiply(new T.Quaternion().setFromAxisAngle(axis, angle));
+      const X = new T.Vector3(1, 0, 0), Z = new T.Vector3(0, 0, 1);
+      let m = measure(); if (!isFinite(m.size.x) || m.size.x + m.size.y + m.size.z <= 0) return;
+
+      // 1. Stand it up. A car is lower than it is long or wide, so its shortest side must point up.
+      //    Some creators save models with a different "up", so they load lying on their side.
+      if (m.size.x < m.size.y && m.size.x <= m.size.z) tip(Z, Math.PI / 2);         // height was along x
+      else if (m.size.z < m.size.y && m.size.z < m.size.x) tip(X, -Math.PI / 2);    // height was along z
+      m = measure();
+
+      // 2. Right way up? The roof is shorter than the body, so the narrow end belongs on top.
+      const pts = [], p = new T.Vector3();
+      root.traverse(o => {
+        const pos = o.isMesh && o.geometry.attributes.position; if (!pos) return;
+        for (let i = 0, step = Math.max(1, Math.floor(pos.count / 300)); i < pos.count; i += step) pts.push(p.fromBufferAttribute(pos, i).applyMatrix4(o.matrixWorld).clone());
+      });
+      const spread = list => {                                                    // the longest horizontal extent of these points
+        const lo = { x: Infinity, z: Infinity }, hi = { x: -Infinity, z: -Infinity };
+        for (const q of list) for (const k of ["x", "z"]) { lo[k] = Math.min(lo[k], q[k]); hi[k] = Math.max(hi[k], q[k]); }
+        return list.length ? Math.max(hi.x - lo.x, hi.z - lo.z) : 0;
+      };
+      const slab = 0.2 * m.size.y;
+      const top = spread(pts.filter(q => q.y > m.box.max.y - slab)), bottom = spread(pts.filter(q => q.y < m.box.min.y + slab));
+      if (top > bottom * 1.15) { tip(X, Math.PI); m = measure(); }               // upside down: roll it over
+
+      // 3. Lay it along the road (the x axis).
       if (m.size.z > m.size.x) { turn.rotation.y = Math.PI / 2; m = measure(); }
       // Which end is the front? Part names say so on many models ("wheel_front_left"). Failing that, the cabin sits behind the middle on most cars.
       const front = [], rear = [], high = [], point = new T.Vector3(), roofLine = m.box.min.y + 0.72 * m.size.y;

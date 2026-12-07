@@ -1,4 +1,5 @@
 README.md
 make_car_image.py
+pick_model.mjs
 cars/
 .gitignore

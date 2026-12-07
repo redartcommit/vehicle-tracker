@@ -147,7 +147,7 @@ resource "aws_apigatewayv2_api" "http" {
   name          = "${local.project}-http"
   protocol_type = "HTTP"
   cors_configuration {
-    allow_origins = ["*"]
+    allow_origins = ["https://sammy-telematics.surge.sh", "http://localhost:8000"]
     allow_methods = ["GET"]
     allow_headers = ["x-api-key", "authorization"]
     max_age       = 3600

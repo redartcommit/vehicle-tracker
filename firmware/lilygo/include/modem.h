@@ -18,3 +18,9 @@ bool modemLoadCaCert(const char* pem);
 
 // HTTPS POST through the modem. Returns the HTTP status, or negative if it never got an answer.
 int modemPost(const String& host, const char* path, const String& body, const char* deviceKey);
+
+// Connect to AWS IoT Core over MQTT with this board's certificate. Call after modemLoadCaCert().
+bool mqttConnect(const char* endpoint, const char* clientId, const char* cert, const char* key);
+
+// Publish one message on an open MQTT connection.
+bool mqttPublish(const char* topic, const String& message);
