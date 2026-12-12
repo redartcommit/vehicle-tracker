@@ -3,6 +3,7 @@ from fastapi.testclient import TestClient
 
 from app import main
 from app.main import hash_key
+from app.models import Reading
 from app.tickets import make_ticket, ticket_vehicle
 
 READ_KEY = "test-read-key"
@@ -15,9 +16,8 @@ def setup(monkeypatch):
     monkeypatch.setenv("READ_KEY_HASHES", hash_key(READ_KEY))
     monkeypatch.setenv("TICKET_SECRET", "test-secret")
     main.store.reset()
-    main.store.register_device("car1", hash_key("test-key"))
-    reading = {"device_id": "car1", "ts": "2026-11-23T12:00:00Z", "lat": 27.95, "lon": -82.46}
-    client.post("/telematics", json=reading, headers={"X-Device-Key": "test-key"})
+    main.store.add_vehicle("car1")
+    main.store.save("car1", [Reading(device_id="tracker1", ts="2026-11-23T12:00:00Z", lat=27.95, lon=-82.46)])
 
 
 def bearer(ticket):

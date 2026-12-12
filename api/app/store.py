@@ -4,39 +4,73 @@ from .models import Reading
 
 
 class InMemoryStore:
+    """The same methods as DynamoStore, kept in memory. Used by tests and local runs."""
+
     def __init__(self):
         self.reset()
 
     def reset(self):
-        self._readings: dict[str, list[Reading]] = {}
-        self._key_hashes: dict[str, str] = {}      # key hash -> device_id
-        self._created: dict[str, str] = {}         # device_id -> when its newest key was made
+        self._readings: dict[str, list[Reading]] = {}   # vehicle_id -> its readings
+        self._vehicles: dict[str, dict] = {}            # vehicle_id -> {"created_at", "vin", "owner_id", "device_id"}
+        self._devices: dict[str, dict] = {}             # device_id -> {"created_at", "vehicle_id", "vin"}
 
-    # --- devices ---
-    def register_device(self, device_id: str, key_hash: str):
-        self._key_hashes[key_hash] = device_id
-        self._created[device_id] = datetime.datetime.now(datetime.timezone.utc).isoformat()
+    # --- vehicles: the cars ---
+    def add_vehicle(self, vehicle_id: str, vin: str | None = None, owner_id: str | None = None):
+        car = self._vehicles.setdefault(vehicle_id, {})
+        car.setdefault("created_at", datetime.datetime.now(datetime.timezone.utc).isoformat())
+        if vin:
+            car["vin"] = vin
+        if owner_id:
+            car["owner_id"] = owner_id
 
-    def device_for_key_hash(self, key_hash: str) -> str | None:
-        return self._key_hashes.get(key_hash)
+    def vehicle(self, vehicle_id: str) -> dict:
+        return self._vehicles.get(vehicle_id, {})
 
-    def all_devices(self, limit: int = 100) -> list[dict]:
-        newest_first = sorted(self._created, key=lambda d: self._created[d], reverse=True)
-        return [{"id": d, "createdAt": self._created[d]} for d in newest_first[:limit]]
+    def owner_of(self, vehicle_id: str) -> str | None:
+        return self.vehicle(vehicle_id).get("owner_id")
+
+    def vehicle_for_vin(self, vin: str) -> str | None:
+        return next((v for v, car in self._vehicles.items() if car.get("vin") == vin), None)
+
+    def all_vehicles(self, limit: int = 100, owner_id: str | None = None) -> list[dict]:
+        cars = [v for v, car in self._vehicles.items() if owner_id is None or car.get("owner_id") == owner_id]
+        newest_first = sorted(cars, key=lambda v: self._vehicles[v]["created_at"], reverse=True)
+        return [{"id": v, "createdAt": self._vehicles[v]["created_at"], "vin": self._vehicles[v].get("vin"),
+                 "deviceId": self._vehicles[v].get("device_id")} for v in newest_first[:limit]]
+
+    # --- devices: the trackers ---
+    def add_device(self, device_id: str):
+        self._devices.setdefault(device_id, {"created_at": datetime.datetime.now(datetime.timezone.utc).isoformat()})
+
+    def device(self, device_id: str) -> dict:
+        return self._devices.get(device_id, {})
+
+    def assign(self, device_id: str, vehicle_id: str, vin: str | None = None) -> bool:
+        """Put a tracker in a vehicle. Returns False if it was already there."""
+        self.add_vehicle(vehicle_id, vin=vin)
+        self.add_device(device_id)
+        device, car = self._devices[device_id], self._vehicles[vehicle_id]
+        device["vin"] = car.get("vin")
+        old = device.get("vehicle_id")
+        if old == vehicle_id:
+            return False
+        device["vehicle_id"], car["device_id"] = vehicle_id, device_id
+        if old and self._vehicles[old].get("device_id") == device_id:
+            del self._vehicles[old]["device_id"]
+        return True
 
     # --- readings ---
-    def save(self, readings: list[Reading]):
-        for r in readings:
-            self._readings.setdefault(r.device_id, []).append(r)
+    def save(self, vehicle_id: str, readings: list[Reading]):
+        self._readings.setdefault(vehicle_id, []).extend(readings)
 
-    def latest(self, device_id: str) -> Reading | None:
-        readings = self._readings.get(device_id)
+    def latest(self, vehicle_id: str) -> Reading | None:
+        readings = self._readings.get(vehicle_id)
         return max(readings, key=lambda r: r.ts) if readings else None
 
-    def recent_faults(self, device_id: str, limit: int = 20) -> list[Reading]:
-        readings = sorted(self._readings.get(device_id, []), key=lambda r: r.ts, reverse=True)
+    def recent_faults(self, vehicle_id: str, limit: int = 20) -> list[Reading]:
+        readings = sorted(self._readings.get(vehicle_id, []), key=lambda r: r.ts, reverse=True)
         return [r for r in readings if r.fault_codes][:limit]
 
-    def readings_since(self, device_id: str, since: datetime) -> list[Reading]:
-        readings = [r for r in self._readings.get(device_id, []) if r.ts >= since]
-        return sorted(readings, key=lambda r: r.ts) # oldest first
+    def readings_since(self, vehicle_id: str, since: datetime) -> list[Reading]:
+        readings = [r for r in self._readings.get(vehicle_id, []) if r.ts >= since]
+        return sorted(readings, key=lambda r: r.ts)   # oldest first

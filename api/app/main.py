@@ -11,7 +11,7 @@ from .tickets import make_ticket, ticket_vehicle
 from fastapi import Depends, FastAPI, Header, HTTPException
 from mangum import Mangum
 from fastapi.middleware.cors import CORSMiddleware
-from .models import Reading, VehicleStatus
+from .models import VehicleStatus
 from .store import InMemoryStore
 from datetime import datetime, timedelta, timezone
 from .trips import latest_trip
@@ -32,7 +32,11 @@ def make_store():
     # On Lambda, Terraform sets STORE_DB=dynamo plus the table names. Locally and in tests, use memory.
     if os.environ.get("STORE_DB") == "dynamo":
         from .dynamo_store import DynamoStore
-        return DynamoStore(os.environ["TELEMATICS_TABLE"], os.environ["DEVICES_TABLE"])
+        return DynamoStore(
+            os.environ["TELEMATICS_TABLE"],
+            os.environ["VEHICLES_TABLE"],
+            os.environ.get("DEVICES_TABLE"),   # only the MQTT ingest Lambda gets this one
+        )
     return InMemoryStore()
 
 store = make_store()
@@ -42,13 +46,6 @@ def hash_key(key: str) -> str:
     return hashlib.sha256(key.encode()).hexdigest()
 
 
-# Local dev: register one device from env vars so you can test without a database.
-if os.environ.get("DEV_DEVICE_KEY"):
-    store.register_device(
-        os.environ.get("DEV_DEVICE_ID", "dev-car"),
-        hash_key(os.environ["DEV_DEVICE_KEY"]),
-    )
-    
 def require_read_key(x_api_key: str | None = Header(default=None)) -> None:
     """Allow GET requests only with the correct X-Api-Key, else 401."""
     hashes = [h for h in os.environ.get("READ_KEY_HASHES", "").split(",") if h]
@@ -66,44 +63,35 @@ def bearer_token(authorization: str | None) -> str | None:
 
 
 def require_reader(
-    device_id: str,
+    vehicle_id: str,
     x_api_key: str | None = Header(default=None),
     authorization: str | None = Header(default=None),
 ) -> None:
-    """Allow one vehicle's GET routes to a signed-in admin, a dashboard ticket for that vehicle, or the read key."""
+    """Allow one vehicle's GET routes to its owner or an admin, a dashboard ticket for that vehicle, or the read key."""
     token = bearer_token(authorization)
     if token and looks_like_jwt(token):
-        if not caller_from_token(token).is_admin:
-            raise HTTPException(403, "you can only see your own vehicles")   # owners arrive in the next step
-        return
+        caller = caller_from_token(token)
+        if caller.is_admin or store.owner_of(vehicle_id) == caller.user_id:
+            return
+        raise HTTPException(403, "you can only see your own vehicles")   # same answer whether the car exists or not
     if token:
-        if ticket_vehicle(token) == device_id:
+        if ticket_vehicle(token) == vehicle_id:
             return
         raise HTTPException(401, "ticket is invalid or expired")
     require_read_key(x_api_key)
 
 
-def require_fleet_reader(
+def fleet_scope(
     x_api_key: str | None = Header(default=None),
     authorization: str | None = Header(default=None),
-) -> None:
-    """Allow the full vehicle list to a signed-in admin or the read key. Tickets only ever cover one car."""
+) -> str | None:
+    """Whose cars the vehicle list shows: None means every car (admins, the read key), else one owner's user ID."""
     token = bearer_token(authorization)
     if token and looks_like_jwt(token):
-        if not caller_from_token(token).is_admin:
-            raise HTTPException(403, "you can only see your own vehicles")   # owners arrive in the next step
-        return
-    require_read_key(x_api_key)
-
-
-def authenticate_device(x_device_key: str | None = Header(default=None)) -> str:
-    """Return the device_id that owns this key, or reject with 401."""
-    if not x_device_key:
-        raise HTTPException(status_code=401, detail="missing device key")
-    device_id = store.device_for_key_hash(hash_key(x_device_key))
-    if device_id is None:
-        raise HTTPException(status_code=401, detail="unknown device key")
-    return device_id
+        caller = caller_from_token(token)
+        return None if caller.is_admin else caller.user_id
+    require_read_key(x_api_key)   # tickets only ever cover one car, so they can't open the list
+    return None
 
 
 @app.get("/health")
@@ -111,29 +99,15 @@ def health():
     return {"status": "ok"}
 
 
-@app.post("/telematics", status_code=202)
-def post_telematics(
-    body: Reading | list[Reading],
-    device_id: str = Depends(authenticate_device),
-):
-    
-    readings = body if isinstance(body, list) else [body]
-    # A device may only post its own readings.
-    if any(r.device_id != device_id for r in readings):
-        raise HTTPException(status_code=403, detail="device_id does not match key")
-    store.save(readings)
-    return {"accepted": len(readings)}
-
-
-@app.get("/vehicles/{device_id}/location", dependencies=[Depends(require_reader)])
-def get_location(device_id: str):
-    r = store.latest(device_id)
+@app.get("/vehicles/{vehicle_id}/location", dependencies=[Depends(require_reader)])
+def get_location(vehicle_id: str):
+    r = store.latest(vehicle_id)
     if r is None:
         raise HTTPException(status_code=404, detail="no readings")
     # Shaped loosely like Samsara's vehicle location response
     return {
         "data": {
-            "id": device_id,
+            "id": vehicle_id,
             "location": {
                 "time": r.ts.isoformat(),
                 "latitude": r.lat,
@@ -144,15 +118,16 @@ def get_location(device_id: str):
     }
 
 
-@app.get("/vehicles/{device_id}/faults", dependencies=[Depends(require_reader)])
-def get_faults(device_id: str, limit: int = 20):
-    faults = store.recent_faults(device_id, limit)
+@app.get("/vehicles/{vehicle_id}/faults", dependencies=[Depends(require_reader)])
+def get_faults(vehicle_id: str, limit: int = 20):
+    faults = store.recent_faults(vehicle_id, limit)
     return {
         "data": {
-            "id": device_id,
+            "id": vehicle_id,
             "faults": [{"time": r.ts.isoformat(), "codes": r.fault_codes} for r in faults],
         }
     }
+
 
 @app.get("/me")
 def me(authorization: str | None = Header(default=None)):
@@ -163,45 +138,42 @@ def me(authorization: str | None = Header(default=None)):
     caller = caller_from_token(token)
     return {"data": {"userId": caller.user_id, "admin": caller.is_admin}}
 
-@app.get("/vehicles", dependencies=[Depends(require_fleet_reader)])
-def all_vehicles(limit: int = 100):
-    # Newest registered first. The date comes from the devices table, the VIN from the car's latest reading.
-    vehicles = store.all_devices(limit)
-    for v in vehicles:
-        latest = store.latest(v["id"])  # one extra lookup per car, fine for a small fleet
-        v["vin"] = latest.vin if latest else None
-    return {"data": {"vehicles": vehicles}}       
+
+@app.get("/vehicles")
+def all_vehicles(limit: int = 100, owner_id: str | None = Depends(fleet_scope)):
+    # Newest registered first, each with its VIN and the tracker that's in it.
+    return {"data": {"vehicles": store.all_vehicles(limit, owner_id=owner_id)}}
 
 
-@app.get("/vehicles/{device_id}/status", dependencies=[Depends(require_reader)])
-def get_status(device_id: str):
-    r = store.latest(device_id)
+@app.get("/vehicles/{vehicle_id}/status", dependencies=[Depends(require_reader)])
+def get_status(vehicle_id: str):
+    r = store.latest(vehicle_id)
     if r is None:
         raise HTTPException(status_code=404, detail="no readings")
-    return {"data": VehicleStatus.from_reading(r)}
+    return {"data": VehicleStatus.from_reading(vehicle_id, r)}
 
 
-@app.get("/vehicles/{device_id}/trips/latest", dependencies=[Depends(require_reader)])
-def get_latest_trip(device_id: str):
+@app.get("/vehicles/{vehicle_id}/trips/latest", dependencies=[Depends(require_reader)])
+def get_latest_trip(vehicle_id: str):
     since = datetime.now(timezone.utc) - timedelta(hours=24)
-    trip = latest_trip(store.readings_since(device_id, since))
+    trip = latest_trip(store.readings_since(vehicle_id, since))
     if trip is None:
         raise HTTPException(status_code=404, detail="no trips in the last 24 hours")
-    return {"data": {"id": device_id, "trip": trip}}
+    return {"data": {"id": vehicle_id, "trip": trip}}
 
 
-@app.post("/vehicles/{device_id}/dashboard-ticket", dependencies=[Depends(require_read_key)])
-def create_dashboard_ticket(device_id: str):
+@app.post("/vehicles/{vehicle_id}/dashboard-ticket", dependencies=[Depends(require_read_key)])
+def create_dashboard_ticket(vehicle_id: str):
     """Trade the read key for a short-lived ticket that only reads this one vehicle."""
     if not os.environ.get("TICKET_SECRET"):
         raise HTTPException(503, "tickets not configured")
-    ticket, expires = make_ticket(device_id)
+    ticket, expires = make_ticket(vehicle_id)
     expires_at = datetime.fromtimestamp(expires, timezone.utc).isoformat()
-    return {"data": {"id": device_id, "ticket": ticket, "expiresAt": expires_at}}
+    return {"data": {"id": vehicle_id, "ticket": ticket, "expiresAt": expires_at}}
 
 
-@app.get("/vehicles/{device_id}/model-link", dependencies=[Depends(require_reader)])
-def get_model_link(device_id: str, uid: str):
+@app.get("/vehicles/{vehicle_id}/model-link", dependencies=[Depends(require_reader)])
+def get_model_link(vehicle_id: str, uid: str):
     """Swap a Sketchfab model ID for a temporary download link, using the token only this server holds."""
     token = os.environ.get("SKETCHFAB_TOKEN")
     if not token:
@@ -225,4 +197,4 @@ def get_model_link(device_id: str, uid: str):
     return {"data": {"url": link["url"], "size": link.get("size")}}
 
 
-handler = Mangum(app)  # Lambda entry point (used from Day 2)
+handler = Mangum(app)  # Lambda entry point

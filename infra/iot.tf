@@ -36,15 +36,47 @@ resource "aws_iot_policy" "device" {
   })
 }
 
-# The Lambda that saves each MQTT reading. Same code bundle and role as the API.
+# The Lambda that saves each MQTT reading. Same code bundle as the API, its own role.
 resource "aws_cloudwatch_log_group" "iot_ingest" {
   name              = "/aws/lambda/${local.project}-iot-ingest"
   retention_in_days = 14
 }
 
+# The ingest Lambda gets its own role: it's the only code that writes readings or moves trackers.
+resource "aws_iam_role" "ingest" {
+  name               = "${local.project}-ingest"
+  assume_role_policy = data.aws_iam_policy_document.assume.json
+}
+
+resource "aws_iam_role_policy_attachment" "ingest_logs" {
+  role       = aws_iam_role.ingest.name
+  policy_arn = "arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole"
+}
+
+data "aws_iam_policy_document" "ingest" {
+  statement {
+    actions   = ["dynamodb:PutItem", "dynamodb:BatchWriteItem"] # save readings
+    resources = [aws_dynamodb_table.telematics.arn]
+  }
+  statement {
+    actions   = ["dynamodb:GetItem", "dynamodb:UpdateItem"] # which vehicle is this tracker in?
+    resources = [aws_dynamodb_table.devices.arn]
+  }
+  statement {
+    actions   = ["dynamodb:GetItem", "dynamodb:UpdateItem", "dynamodb:Query"] # find a car by VIN, make or update it
+    resources = [aws_dynamodb_table.vehicles.arn, "${aws_dynamodb_table.vehicles.arn}/index/by_vin"]
+  }
+}
+
+resource "aws_iam_role_policy" "ingest" {
+  name   = "ingest-access"
+  role   = aws_iam_role.ingest.id
+  policy = data.aws_iam_policy_document.ingest.json
+}
+
 resource "aws_lambda_function" "iot_ingest" {
   function_name    = "${local.project}-iot-ingest"
-  role             = aws_iam_role.lambda.arn
+  role             = aws_iam_role.ingest.arn
   runtime          = "python3.12"
   architectures    = ["arm64"]
   handler          = "app.iot.handler"
@@ -58,10 +90,11 @@ resource "aws_lambda_function" "iot_ingest" {
       STORE_DB         = "dynamo"
       TELEMATICS_TABLE = aws_dynamodb_table.telematics.name
       DEVICES_TABLE    = aws_dynamodb_table.devices.name
+      VEHICLES_TABLE   = aws_dynamodb_table.vehicles.name
     }
   }
 
-  depends_on = [aws_cloudwatch_log_group.iot_ingest]
+  depends_on = [aws_cloudwatch_log_group.iot_ingest, aws_iam_role_policy_attachment.ingest_logs]
 }
 
 # The rule: every message on any car's readings topic goes to the Lambda.

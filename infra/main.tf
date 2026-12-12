@@ -38,11 +38,11 @@ variable "sketchfab_token" {
 resource "aws_dynamodb_table" "telematics" {
   name         = "${local.project}-telematics"
   billing_mode = "PAY_PER_REQUEST"
-  hash_key     = "device_id"
+  hash_key     = "vehicle_id"
   range_key    = "ts"
 
   attribute {
-    name = "device_id"
+    name = "vehicle_id"
     type = "S"
   }
   attribute {
@@ -56,13 +56,45 @@ resource "aws_dynamodb_table" "telematics" {
   }
 }
 
+# The cars. by_owner answers "which cars are mine?", by_vin answers "which car has this VIN?"
+resource "aws_dynamodb_table" "vehicles" {
+  name         = "${local.project}-vehicles"
+  billing_mode = "PAY_PER_REQUEST"
+  hash_key     = "vehicle_id"
+
+  attribute {
+    name = "vehicle_id"
+    type = "S"
+  }
+  attribute {
+    name = "owner_id"
+    type = "S"
+  }
+  attribute {
+    name = "vin"
+    type = "S"
+  }
+
+  global_secondary_index {
+    name            = "by_owner"
+    hash_key        = "owner_id"
+    projection_type = "ALL"
+  }
+  global_secondary_index {
+    name            = "by_vin"
+    hash_key        = "vin"
+    projection_type = "ALL"
+  }
+}
+
+# The trackers: which vehicle each one is in right now.
 resource "aws_dynamodb_table" "devices" {
   name         = "${local.project}-devices"
   billing_mode = "PAY_PER_REQUEST"
-  hash_key     = "key_hash" # look up a device by its key hash
+  hash_key     = "device_id"
 
   attribute {
-    name = "key_hash"
+    name = "device_id"
     type = "S"
   }
 }
@@ -90,12 +122,12 @@ resource "aws_iam_role_policy_attachment" "logs" {
 
 data "aws_iam_policy_document" "dynamo" {
   statement {
-    actions   = ["dynamodb:PutItem", "dynamodb:BatchWriteItem", "dynamodb:Query"]
+    actions   = ["dynamodb:Query"] # the API only reads readings; the ingest Lambda writes them
     resources = [aws_dynamodb_table.telematics.arn]
   }
   statement {
-    actions   = ["dynamodb:GetItem", "dynamodb:Scan"] # read-only: Lambda can never register devices
-    resources = [aws_dynamodb_table.devices.arn]
+    actions   = ["dynamodb:GetItem", "dynamodb:Query", "dynamodb:Scan"] # read owners; only the scripts and ingest write
+    resources = [aws_dynamodb_table.vehicles.arn, "${aws_dynamodb_table.vehicles.arn}/index/*"]
   }
 }
 
@@ -132,7 +164,7 @@ resource "aws_lambda_function" "api" {
     variables = {
       STORE_DB        = "dynamo"
       TELEMATICS_TABLE = aws_dynamodb_table.telematics.name
-      DEVICES_TABLE   = aws_dynamodb_table.devices.name
+      VEHICLES_TABLE  = aws_dynamodb_table.vehicles.name
       READ_KEY_HASHES = "${var.read_key_hash},${var.mcp_read_key_hash}"
       TICKET_SECRET   = var.ticket_secret
       SKETCHFAB_TOKEN = var.sketchfab_token
