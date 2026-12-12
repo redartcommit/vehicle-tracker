@@ -136,6 +136,8 @@ resource "aws_lambda_function" "api" {
       READ_KEY_HASHES = "${var.read_key_hash},${var.mcp_read_key_hash}"
       TICKET_SECRET   = var.ticket_secret
       SKETCHFAB_TOKEN = var.sketchfab_token
+      COGNITO_ISSUER     = "https://${aws_cognito_user_pool.people.endpoint}"
+      COGNITO_CLIENT_IDS = aws_cognito_user_pool_client.dashboard.id
     }
   }
 

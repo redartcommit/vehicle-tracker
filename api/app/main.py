@@ -6,6 +6,7 @@ import re
 import urllib.error
 import urllib.request
 
+from .auth import caller_from_token, looks_like_jwt
 from .tickets import make_ticket, ticket_vehicle
 from fastapi import Depends, FastAPI, Header, HTTPException
 from mangum import Mangum
@@ -57,16 +58,41 @@ def require_read_key(x_api_key: str | None = Header(default=None)) -> None:
     if not any(hmac.compare_digest(incoming, h) for h in hashes):
         raise HTTPException(401, "invalid read key")
 
+def bearer_token(authorization: str | None) -> str | None:
+    """The token from an "Authorization: Bearer <token>" header, if there is one."""
+    if authorization and authorization.startswith("Bearer "):
+        return authorization.removeprefix("Bearer ")
+    return None
+
+
 def require_reader(
     device_id: str,
     x_api_key: str | None = Header(default=None),
     authorization: str | None = Header(default=None),
 ) -> None:
-    """Allow one vehicle's GET routes with the read key, or with a dashboard ticket for that same vehicle."""
-    if authorization and authorization.startswith("Bearer "):
-        if ticket_vehicle(authorization.removeprefix("Bearer ")) == device_id:
+    """Allow one vehicle's GET routes to a signed-in admin, a dashboard ticket for that vehicle, or the read key."""
+    token = bearer_token(authorization)
+    if token and looks_like_jwt(token):
+        if not caller_from_token(token).is_admin:
+            raise HTTPException(403, "you can only see your own vehicles")   # owners arrive in the next step
+        return
+    if token:
+        if ticket_vehicle(token) == device_id:
             return
         raise HTTPException(401, "ticket is invalid or expired")
+    require_read_key(x_api_key)
+
+
+def require_fleet_reader(
+    x_api_key: str | None = Header(default=None),
+    authorization: str | None = Header(default=None),
+) -> None:
+    """Allow the full vehicle list to a signed-in admin or the read key. Tickets only ever cover one car."""
+    token = bearer_token(authorization)
+    if token and looks_like_jwt(token):
+        if not caller_from_token(token).is_admin:
+            raise HTTPException(403, "you can only see your own vehicles")   # owners arrive in the next step
+        return
     require_read_key(x_api_key)
 
 
@@ -128,8 +154,16 @@ def get_faults(device_id: str, limit: int = 20):
         }
     }
 
+@app.get("/me")
+def me(authorization: str | None = Header(default=None)):
+    """Who the API thinks you are, from your sign-in token."""
+    token = bearer_token(authorization)
+    if not token or not looks_like_jwt(token):
+        raise HTTPException(401, "sign in first")
+    caller = caller_from_token(token)
+    return {"data": {"userId": caller.user_id, "admin": caller.is_admin}}
 
-@app.get("/vehicles", dependencies=[Depends(require_read_key)])
+@app.get("/vehicles", dependencies=[Depends(require_fleet_reader)])
 def all_vehicles(limit: int = 100):
     # Newest registered first. The date comes from the devices table, the VIN from the car's latest reading.
     vehicles = store.all_devices(limit)
