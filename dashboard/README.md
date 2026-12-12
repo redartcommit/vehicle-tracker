@@ -32,6 +32,14 @@ The ticket is a pass for that one vehicle that the API signs and that stops work
 The page reads it, wipes it from the address bar, and keeps it only for that browser tab. No keys are typed and none live in this page.
 The Connection sheet (gear) is where you sign in.
 
+## Layouts
+
+One page, two layouts, switched by screen width:
+
+- **Phone** (under 1024 px wide): the phone-style app with Home, Live and Trip tabs.
+- **Desktop** (1024 px and wider): everything on one screen. A rail on the left, the car, cards and map in the middle,
+  and the live gauge and readings on the right. Sheets open as a dialog in the middle.
+
 ## Screens
 
 - **Loading:** a 3D car spins on a turntable while the first reading loads, then faces front and drives off down a road. Tap to skip.
@@ -48,7 +56,7 @@ The built-in 3D car is drawn in code with three.js (loaded from cdnjs and jsDeli
 ## 3D model of the actual car
 
 The page finds a 3D model of the car by itself. The Sketchfab token lives on the API (`SKETCHFAB_TOKEN`), and the page asks the API
-for each download link, so the token never reaches the browser. A token typed into the Connection sheet also works, for local use.
+for each download link, so the token never reaches the browser.
 
 1. It reads the VIN from the latest reading and decodes make, model and year (NHTSA).
 2. It searches Sketchfab's free downloadable models and scores them: the make must match, then the model counts most, then the closest year. Parts, logos, wrecks and race versions are pushed down.
@@ -56,7 +64,7 @@ for each download link, so the token never reaches the browser. A token typed in
 
 Under the map, "Try another model" moves to the next best match and "Flip the car around" fixes a model that faces backward.
 The credit line there names the model, its author and its license, which Sketchfab's terms require.
-Only the make, model and year go to Sketchfab, never the VIN. Without a token on either side, or if nothing matches, the built-in sedan is shown.
+Only the make, model and year go to Sketchfab, never the VIN. If the API has no token, or nothing matches, the built-in sedan is shown.
 
 ## Car image
 
