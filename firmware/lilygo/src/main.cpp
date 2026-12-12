@@ -9,7 +9,6 @@
 #include "uplink.h"
 #include "aws_root_ca.h"
 #include "secrets.h"
-#include "secrets_iot.h"
 
 
 String vin;              // read once at startup; it never changes
