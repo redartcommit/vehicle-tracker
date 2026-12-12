@@ -7,9 +7,20 @@ A live, phone-style dashboard for the vehicle tracker (SAMMY Telematics). One pa
     cd dashboard
     python3 -m http.server 8000
 
-Open http://localhost:8000, tap the gear, and enter the API URL and your personal read key.
-Both are saved only in that browser. The page polls `/vehicles/{id}/status` every 5 seconds
-and `/vehicles/{id}/trips/latest` every minute.
+Open http://localhost:8000, tap the gear, enter the API URL and tap **Sign in**.
+The page polls `/vehicles/{id}/status` every 3 seconds and `/vehicles/{id}/trips/latest` every minute.
+
+## Sign in
+
+Sign-in uses Amazon Cognito with the OAuth authorization code flow and PKCE:
+
+1. **Sign in** sends you to Cognito's sign-in page. Your password is typed there, never in this page.
+2. Cognito sends you back with a one-time code, and the page trades it for tokens.
+3. Every API call carries the access token. Owners see their own vehicles, admins see all of them.
+
+The access token lasts an hour and lives only in memory. A refresh token in this browser's storage keeps you
+signed in for 30 days. The Cognito address and client ID in `index.html` are public values, not secrets.
+Cognito only sends people back to the addresses on its app client: the Surge site and `http://localhost:8000/`.
 
 ## Open it from Claude
 
@@ -19,7 +30,7 @@ Ask Claude for the dashboard and the MCP tool `get_dashboard_link` answers with 
 
 The ticket is a pass for that one vehicle that the API signs and that stops working after 15 minutes.
 The page reads it, wipes it from the address bar, and keeps it only for that browser tab. No keys are typed and none live in this page.
-The Connection sheet (gear) still works for your own read key.
+The Connection sheet (gear) is where you sign in.
 
 ## Screens
 
