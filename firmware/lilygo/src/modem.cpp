@@ -94,53 +94,7 @@ bool modemLoadCaCert(const char* pem) {
   return sendAT("AT+CSSLCFG=\"convert\",2,\"awsroot.pem\"").indexOf("OK") >= 0;
 }
 
-int modemPost(const String& host, const char* path, const String& body, const char* deviceKey) {
-  // TLS settings
-  sendAT("AT+CSSLCFG=\"sslversion\",1,3");                    // TLS 1.2
-  sendAT("AT+CSSLCFG=\"ignorertctime\",1,1");                  // modem clock isn't set; the cert chain is still checked
-  sendAT("AT+CSSLCFG=\"sni\",1,\"" + host + "\"");             // AWS needs the hostname during the handshake
-  sendAT("AT+SHSSL=1,\"awsroot.pem\"");                        // only trust servers signed by Amazon's root CA
 
-  // Connect to the API
-  
-  sendAT("AT+SHCONF=\"URL\",\"https://" + host + "\"");
-
-  sendAT("AT+SHDISC");   // close any session left open from an earlier failed try
-
-  sendAT("AT+SHCONF=\"BODYLEN\",4096");   // largest BODYLEN this firmware accepts
-
-  sendAT("AT+SHCONF=\"HEADERLEN\",350");
-  String conn = sendAT("AT+SHCONN", 30000);
-  if (conn.indexOf("OK") < 0) { Serial.println("SHCONN failed: " + conn); return -1; }
-
-  // Headers
-  sendAT("AT+SHCHEAD");
-  sendAT("AT+SHAHEAD=\"Content-Type\",\"application/json\"");
-  sendAT("AT+SHAHEAD=\"X-Device-Key\",\"" + String(deviceKey) + "\"");
-
-  // This firmware wants the body inside the command, with each " escaped as \"
-  String esc = body;
-  esc.replace("\"", "\\\"");
-  String bod = sendAT("AT+SHBOD=\"" + esc + "\"," + String(body.length()), 5000);
-  if (bod.indexOf("\nOK") < 0) {
-    Serial.println("SHBOD failed: " + bod);
-    sendAT("AT+SHDISC");
-    return -3;
-  }
-
-
-  // Send the POST (3 = POST); the answer comes back as  +SHREQ: "POST",202,17
-  modem.print("AT+SHREQ=\"" + String(path) + "\",3\r\n");
-  String r = waitFor("+SHREQ:", 30000);
-  r += waitFor("\n", 500);              // finish the line
-  sendAT("AT+SHDISC");
-
-  int i = r.indexOf("+SHREQ:");
-  if (i < 0) { Serial.println("No answer: " + r); return -2; }
-  int c1 = r.indexOf(',', i);
-  int c2 = r.indexOf(',', c1 + 1);
-  return r.substring(c1 + 1, c2).toInt();   // the HTTP status
-}
 
 // Write a text file into the modem's file system. Call between AT+CFSINIT and AT+CFSTERM.
 static bool writeFile(const char* name, const char* text) {
@@ -166,6 +120,8 @@ bool mqttConnect(const char* endpoint, const char* clientId, const char* cert, c
     sendAT("AT+CSSLCFG=\"ignorertctime\"," + c + ",1");
     sendAT("AT+CSSLCFG=\"sni\"," + c + ",\"" + String(endpoint) + "\"");
   }
+  
+  sendAT("AT+SMSSL=1,\"awsroot.pem\",\"device.crt\"");   // MQTT over TLS: trust Amazon's root CA, log in with this board's certificate
 
   // 3. Where to connect and who we are
   sendAT("AT+SMDISC");   // drop a connection left over from before a re-flash
@@ -183,10 +139,19 @@ bool mqttConnect(const char* endpoint, const char* clientId, const char* cert, c
 }
 
 bool mqttPublish(const char* topic, const String& message) {
+  // QoS 1: AWS acknowledges each message
   modem.print("AT+SMPUB=\"" + String(topic) + "\"," + message.length() + ",1,0\r\n");
-  if (waitFor(">", 5000).indexOf(">") < 0) return false;   // the modem asks for the message
+  if (waitFor(">", 5000).indexOf(">") < 0) { Serial.println("SMPUB: no prompt"); return false; }   // the modem asks for the message
   modem.print(message);
   String r = waitFor("OK", 10000);
-  Serial.println("SMPUB: " + r);
+  if (r.indexOf("OK") < 0) { Serial.println("SMPUB failed: " + r); return false; }
+  return true;
+}
+
+bool mqttReconnect() {
+  // The certificate, TLS settings and address from mqttConnect() are still on the modem
+  sendAT("AT+SMDISC");
+  String r = sendAT("AT+SMCONN", 30000);
+  if (r.indexOf("OK") < 0) Serial.println("SMCONN: " + r);
   return r.indexOf("OK") >= 0;
 }

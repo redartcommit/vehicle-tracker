@@ -11,8 +11,11 @@ const uint16_t ELM_PORT = 35001;              // socat relay: emulator only list
 const uint32_t FAST_MS = 1000;    // fast readings (rpm, speed, coolant): every second
 const uint32_t SLOW_MS = 30000;   // slow readings + fault codes: every 30 seconds
 
-// How often to write to the API
-const uint32_t SEND_MS = 15000;   // send a reading to the API every 15 seconds
+// How often to send a reading to AWS IoT Core
+const uint32_t SEND_DRIVING_MS = 2000;    // while driving. A loop pass takes 1-2 s, so in practice every 2-3 s
+const uint32_t SEND_PARKED_MS  = 60000;   // parked, or the car isn't answering
+const float    DRIVING_MPH     = 2.0;     // above this counts as driving
+const uint32_t RETRY_MS        = 30000;   // after a drop, try to reconnect this often
 
 // Modem pins on the LilyGO T-SIM7000G
 const int MODEM_TX  = 27;   // ESP32 -> modem

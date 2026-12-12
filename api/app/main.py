@@ -37,7 +37,6 @@ def make_store():
 store = make_store()
 
 
-
 def hash_key(key: str) -> str:
     return hashlib.sha256(key.encode()).hexdigest()
 

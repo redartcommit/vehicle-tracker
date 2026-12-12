@@ -6,19 +6,38 @@
 #include "obd.h"
 #include "modem.h"
 #include "gps.h"
-#include "api.h"
+#include "uplink.h"
 #include "aws_root_ca.h"
 #include "secrets.h"
 #include "secrets_iot.h"
 
 
-String vin;   // read once at startup; it never changes
-bool iotUp = false;   // true once the board is connected to AWS IoT Core
+String vin;              // read once at startup; it never changes
+bool iotUp = false;      // true while the board is connected to AWS IoT Core
+uint32_t lastRetry = 0;  // when we last tried to reconnect
 
 void printCodes(const char* label, String* codes, int n) {
   Serial.printf("%s: %d", label, n);
   for (int i = 0; i < n; i++) Serial.printf(" %s", codes[i].c_str());
   Serial.println();
+}
+
+// ---------- Getting online ----------
+
+// Join the cell network and connect to AWS IoT Core. Runs at startup, and again if a reconnect isn't enough.
+bool goOnline() {
+  if (!cellularConnect()) return false;
+  if (!modemLoadCaCert(AWS_ROOT_CA)) { Serial.println("CA load FAILED"); return false; }
+  return mqttConnect(IOT_ENDPOINT, DEVICE_ID, IOT_CERT, IOT_KEY);
+}
+
+// After a drop: reopen MQTT, and if that fails, start over from the cell network.
+// Only every RETRY_MS, so the car keeps getting read (and readings keep queuing) in between.
+void reconnect() {
+  if (millis() - lastRetry < RETRY_MS) return;
+  lastRetry = millis();
+  iotUp = mqttReconnect() || goOnline();
+  Serial.println(iotUp ? "AWS IoT: reconnected" : "AWS IoT: still offline");
 }
 
 // ---------- Setup: runs once on startup ----------
@@ -36,11 +55,9 @@ void setup() {
   // 1. Network first. None of this needs the car, so the tracker comes online before the ELM answers.
   modemPowerOn();
   gpsOn();
-  bool cell = cellularConnect();
-  Serial.println(cell ? "Cellular: connected" : "Cellular: FAILED");
-  if (cell) Serial.println(modemLoadCaCert(AWS_ROOT_CA) ? "CA loaded on modem" : "CA load FAILED");
-  iotUp = cell && mqttConnect(IOT_ENDPOINT, DEVICE_ID, IOT_CERT, IOT_KEY);
-  Serial.println(iotUp ? "AWS IoT: connected" : "AWS IoT: FAILED");
+  iotUp = goOnline();
+  lastRetry = millis();
+  Serial.println(iotUp ? "AWS IoT: connected" : "AWS IoT: FAILED, will keep trying");
 
   // 2. Then the car.
   elmConnect();
@@ -52,11 +69,17 @@ void setup() {
 
 bool firstPass = true;
 uint32_t lastSlow = 0;
-uint32_t lastSend = 0;
+uint32_t lastQueued = 0;
 
 float values[16];       // latest value per PIDS row (slow rows keep their last value)
 String faults[8];       // latest stored fault codes
 int faultCount = 0;
+
+// The latest value of one PIDS row, by name. NAN if the car hasn't answered.
+float latest(const char* name) {
+  for (int i = 0; i < PID_COUNT; i++) if (strcmp(PIDS[i].name, name) == 0) return values[i];
+  return NAN;
+}
 
 void loop() {
   elmKeepAlive();   // reconnect first if the ELM stopped answering
@@ -84,11 +107,21 @@ void loop() {
   if (gps.valid) Serial.printf("GPS %.6f, %.6f at %s\n", gps.lat, gps.lon, gps.ts.c_str());
   else Serial.println("GPS: no fix yet");
 
-  // Every 15 s, send what we have. No GPS fix = nothing to send (lat/lon are required).
-  if (millis() - lastSend >= SEND_MS) {
-    lastSend = millis();
-    if (gps.valid) sendReading(gps, values, faults, faultCount);
+  // Queue a reading: often while driving, once a minute when parked.
+  // No GPS fix = nothing to send (lat/lon are required).
+  bool driving = latest("speed_mph") > DRIVING_MPH;   // NAN (car not answering) counts as parked
+  if (millis() - lastQueued >= (driving ? SEND_DRIVING_MS : SEND_PARKED_MS)) {
+    lastQueued = millis();
+    if (gps.valid) queueReading(gps, values, faults, faultCount);
     else Serial.println("Not sending: waiting for GPS fix");
+  }
+
+  // Publish what's waiting. A failed publish means the connection dropped.
+  if (iotUp) {
+    iotUp = sendWaiting();
+    if (!iotUp) Serial.println("AWS IoT: connection lost, readings will wait");
+  } else {
+    reconnect();
   }
 
   delay(FAST_MS);

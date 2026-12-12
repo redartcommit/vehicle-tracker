@@ -67,7 +67,7 @@ resource "aws_lambda_function" "iot_ingest" {
 # The rule: every message on any car's readings topic goes to the Lambda.
 # topic(2) is the second part of the topic, the device ID, passed along so the Lambda can check it.
 resource "aws_iot_topic_rule" "readings" {
-  name        = "sammy_readings"   # rule names allow only letters, numbers and underscores
+  name        = "sammy_readings"
   enabled     = true
   sql         = "SELECT *, topic(2) AS topic_device FROM 'sammy/+/readings'"
   sql_version = "2016-03-23"
