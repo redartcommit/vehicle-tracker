@@ -169,7 +169,7 @@ resource "aws_lambda_function" "api" {
       TICKET_SECRET   = var.ticket_secret
       SKETCHFAB_TOKEN = var.sketchfab_token
       COGNITO_ISSUER     = "https://${aws_cognito_user_pool.people.endpoint}"
-      COGNITO_CLIENT_IDS = aws_cognito_user_pool_client.dashboard.id
+      COGNITO_CLIENT_IDS = "${aws_cognito_user_pool_client.dashboard.id},${aws_cognito_user_pool_client.claude.id}"
     }
   }
 

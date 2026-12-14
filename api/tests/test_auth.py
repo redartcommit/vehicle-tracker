@@ -79,3 +79,14 @@ def test_token_signed_by_someone_else_is_rejected():
 
 def test_read_key_still_works():
     assert client.get("/vehicles", headers={"X-Api-Key": "test-read-key"}).status_code == 200
+
+def test_token_with_an_audience_is_accepted():
+    # A token Claude gets for the MCP server names that server in "aud". The API checks client_id instead.
+    assert client.get("/vehicles", headers=token(["admins"], aud="https://example.com/mcp")).status_code == 200
+
+
+def test_owner_can_get_a_dashboard_ticket_for_their_car_only(monkeypatch):
+    monkeypatch.setenv("TICKET_SECRET", "test-secret")
+    main.store.add_vehicle("car2", owner_id="user-1")
+    assert client.post("/vehicles/car2/dashboard-ticket", headers=token()).status_code == 200
+    assert client.post("/vehicles/car1/dashboard-ticket", headers=token()).status_code == 403

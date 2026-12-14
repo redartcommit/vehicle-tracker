@@ -16,6 +16,7 @@ variable "dashboard_url" {
 
 locals {
   api_host = replace(aws_apigatewayv2_api.http.api_endpoint, "https://", "")
+  mcp_url  = "${aws_apigatewayv2_stage.default.invoke_url}mcp"
 }
 
 resource "aws_iam_role" "mcp" {
@@ -57,8 +58,9 @@ resource "aws_lambda_function" "mcp" {
       AWS_LWA_PORT                     = "8080"
       AWS_LWA_READINESS_CHECK_PROTOCOL = "tcp" # "ready" = port open; "/" would 401 without a token
       API_URL                          = aws_apigatewayv2_stage.default.invoke_url
-      READ_KEY                         = var.mcp_read_key
-      MCP_TOKEN_HASH                   = var.mcp_token_hash
+      MCP_URL                          = local.mcp_url
+      COGNITO_ISSUER                   = "https://${aws_cognito_user_pool.people.endpoint}"
+      COGNITO_CLIENT_ID                = aws_cognito_user_pool_client.claude.id
       ALLOWED_HOSTS                    = "${local.api_host},${local.api_host}:*"
       DASHBOARD_URL = var.dashboard_url
     }
@@ -80,6 +82,13 @@ resource "aws_apigatewayv2_route" "mcp" {
   target    = "integrations/${aws_apigatewayv2_integration.mcp.id}"
 }
 
+# The sign-in pointer document. Open to anyone: Claude reads it before it has a token.
+resource "aws_apigatewayv2_route" "mcp_metadata" {
+  api_id    = aws_apigatewayv2_api.http.id
+  route_key = "GET /.well-known/oauth-protected-resource/mcp"
+  target    = "integrations/${aws_apigatewayv2_integration.mcp.id}"
+}
+
 resource "aws_lambda_permission" "mcp_apigw" {
   statement_id  = "AllowAPIGatewayMCP"
   action        = "lambda:InvokeFunction"
@@ -89,5 +98,5 @@ resource "aws_lambda_permission" "mcp_apigw" {
 }
 
 output "mcp_url" {
-  value = "${aws_apigatewayv2_stage.default.invoke_url}mcp"
+  value = local.mcp_url
 }

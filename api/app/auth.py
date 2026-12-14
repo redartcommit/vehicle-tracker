@@ -47,7 +47,9 @@ def caller_from_token(token: str) -> Caller:
             signing_key(token, issuer),
             algorithms=["RS256"],
             issuer=issuer,
-            options={"require": ["exp", "iss", "sub", "token_use", "client_id"]},
+            # No audience check here: Cognito access tokens name their app in client_id, checked below.
+            # A token Claude gets for the MCP server also carries an aud, which would otherwise be refused.
+            options={"require": ["exp", "iss", "sub", "token_use", "client_id"], "verify_aud": False},
         )
     except jwt.PyJWKClientConnectionError as e:
         raise HTTPException(503, "couldn't reach the sign-in service") from e

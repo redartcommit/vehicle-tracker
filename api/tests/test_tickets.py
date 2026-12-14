@@ -24,8 +24,13 @@ def bearer(ticket):
     return {"Authorization": f"Bearer {ticket}"}
 
 
-def test_ticket_needs_the_read_key():
+def test_ticket_needs_a_sign_in_or_the_read_key():
     assert client.post("/vehicles/car1/dashboard-ticket").status_code == 401
+
+
+def test_a_ticket_cannot_make_another_ticket():
+    ticket = client.post("/vehicles/car1/dashboard-ticket", headers=READ).json()["data"]["ticket"]
+    assert client.post("/vehicles/car1/dashboard-ticket", headers=bearer(ticket)).status_code == 401
 
 
 def test_ticket_reads_its_own_vehicle_only():

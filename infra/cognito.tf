@@ -76,6 +76,47 @@ resource "aws_cognito_user_pool_client" "dashboard" {
   prevent_user_existence_errors = "ENABLED"   # a wrong email gets the same error as a wrong password
 }
 
+# The MCP server, described to Cognito as something tokens can be issued for.
+# Its identifier is the server's exact address, so a token made for it can't be replayed at another server.
+resource "aws_cognito_resource_server" "mcp" {
+  identifier   = local.mcp_url
+  name         = "mcp"
+  user_pool_id = aws_cognito_user_pool.people.id
+
+  scope {
+    scope_name        = "read"
+    scope_description = "Read vehicle data through the MCP tools"
+  }
+}
+
+# Claude's app client. Like the dashboard it can't keep a secret, so it uses the code flow plus PKCE.
+resource "aws_cognito_user_pool_client" "claude" {
+  name         = "claude"
+  user_pool_id = aws_cognito_user_pool.people.id
+
+  generate_secret                      = false
+  allowed_oauth_flows_user_pool_client = true
+  allowed_oauth_flows                  = ["code"]
+  allowed_oauth_scopes                 = ["openid", "${aws_cognito_resource_server.mcp.identifier}/read"]
+  supported_identity_providers         = ["COGNITO"]
+  explicit_auth_flows                  = ["ALLOW_REFRESH_TOKEN_AUTH"]
+
+  # Where Cognito sends people back after sign-in: Claude's own callback address.
+  callback_urls = ["https://claude.ai/api/mcp/auth_callback", "https://claude.com/api/mcp/auth_callback"]
+
+  access_token_validity  = 60
+  id_token_validity      = 60
+  refresh_token_validity = 30
+  token_validity_units {
+    access_token  = "minutes"
+    id_token      = "minutes"
+    refresh_token = "days"
+  }
+
+  enable_token_revocation       = true
+  prevent_user_existence_errors = "ENABLED"
+}
+
 output "cognito_user_pool_id" {
   value = aws_cognito_user_pool.people.id
 }
@@ -90,4 +131,8 @@ output "cognito_login_url" {
 
 output "cognito_dashboard_client_id" {
   value = aws_cognito_user_pool_client.dashboard.id
+}
+
+output "cognito_claude_client_id" {
+  value = aws_cognito_user_pool_client.claude.id   # pasted into the connector's Advanced settings
 }

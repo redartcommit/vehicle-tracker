@@ -1,3 +1,4 @@
+from contextvars import ContextVar
 from typing import Any
 
 import httpx2
@@ -15,20 +16,30 @@ mcp = MCPServer("vehicle-tracker-mcp", description="Query a DIY vehicle tracker:
 
 # Constants
 API_URL = os.environ["API_URL"].rstrip("/")
-READ_KEY = os.environ["READ_KEY"]
-KEY_HEADER = "X-Api-Key"  
+READ_KEY = os.environ.get("READ_KEY")   # only for running this file locally over stdio; the hosted server has none
+
+# The signed-in person's access token for the request being handled. remote_app.py sets it after checking it,
+# and every API call passes it on, so the API applies that person's access: owners see their cars, admins see all.
+caller_token: ContextVar[str | None] = ContextVar("caller_token", default=None)
 
 ERROR_MESSAGES = {
-    401: "Read key rejected. Check READ_KEY.",
+    401: "The tracker API didn't accept this sign-in. Reconnect the connector to sign in again.",
+    403: "That vehicle doesn't belong to the signed-in account.",
     404: "Nothing found for that vehicle: no readings yet, or no trips in the last 24 hours.",
-    503: "Read key isn't configured on the server.",
 }
 
 
+def auth_headers() -> dict:
+    token = caller_token.get()
+    if token:
+        return {"Authorization": f"Bearer {token}"}
+    return {"X-Api-Key": READ_KEY} if READ_KEY else {}
+
+
 async def make_api_request(path: str, method: str = "GET") -> Any:
-    """GET a path on the tracker API with the read key."""
+    """Call a path on the tracker API as the signed-in person."""
     url = f"{API_URL}/{path.lstrip('/')}"
-    headers = {KEY_HEADER: READ_KEY}
+    headers = auth_headers()
     async with httpx2.AsyncClient() as client:
         try:
             response = await client.request(method, url, headers=headers, timeout=10.0)
@@ -118,65 +129,65 @@ def format_dashboard_link(body: dict) -> str:
 
 
 @mcp.tool()
-async def get_dashboard_link(device_id: str) -> str:
+async def get_dashboard_link(vehicle_id: str) -> str:
     """Get a link that opens the vehicle's live dashboard in a browser.
     The link is a temporary pass for this one vehicle. Give it to the user exactly as returned.
 
     Args:
-        device_id: The vehicle's ID, for example "car1".
+        vehicle_id: The vehicle's ID from list_vehicles, for example "my-car".
     """
-    body = await make_api_request(f"/vehicles/{device_id}/dashboard-ticket", method="POST")
+    body = await make_api_request(f"/vehicles/{vehicle_id}/dashboard-ticket", method="POST")
     return format_dashboard_link(body)
 
 @mcp.tool()
-async def get_vehicle_location(device_id: str) -> str:
+async def get_vehicle_location(vehicle_id: str) -> str:
     """Get a vehicle's latest GPS location, speed, and the time it was recorded.
 
     Args:
-        device_id: The vehicle's ID, for example "car1".
+        vehicle_id: The vehicle's ID from list_vehicles, for example "my-car".
     """
-    body = await make_api_request(f"/vehicles/{device_id}/location")
+    body = await make_api_request(f"/vehicles/{vehicle_id}/location")
     return format_location(body)
 
 @mcp.tool()
-async def get_vehicle_faults(device_id: str) -> str:
+async def get_vehicle_faults(vehicle_id: str) -> str:
     """Get a vehicle's recent engine fault codes, if any.
 
     Args:
-        device_id: The vehicle's ID, for example "car1".
+        vehicle_id: The vehicle's ID from list_vehicles, for example "my-car".
     """
-    body = await make_api_request(f"/vehicles/{device_id}/faults")
+    body = await make_api_request(f"/vehicles/{vehicle_id}/faults")
     return format_faults(body)
 
 @mcp.tool()
 async def list_vehicles() -> str:
-    """List every vehicle registered with the tracking service, newest first, with its VIN and when it was registered.
-Use this to find a vehicle ID for the location and fault tools when one isn't already provided."""
+    """List the vehicles the signed-in person can see, newest first, with each one's VIN and when it was registered.
+    Use this to find a vehicle ID for the other tools when one isn't already provided."""
     body = await make_api_request("/vehicles")
     return format_vehicles(body)
 
 
 @mcp.tool()
-async def get_vehicle_status(device_id: str) -> str:
+async def get_vehicle_status(vehicle_id: str) -> str:
     """Get a vehicle's latest full status: fuel level, battery voltage, odometer,
     engine RPM, coolant temperature, speed, VIN and any fault codes.
 
     Args:
-        device_id: The vehicle's ID, for example "car1".
+        vehicle_id: The vehicle's ID from list_vehicles, for example "my-car".
     """
-    body = await make_api_request(f"/vehicles/{device_id}/status")
+    body = await make_api_request(f"/vehicles/{vehicle_id}/status")
     return format_status(body)
 
 
 @mcp.tool()
-async def get_latest_trip(device_id: str) -> str:
+async def get_latest_trip(vehicle_id: str) -> str:
     """Get a summary of a vehicle's most recent trip in the last 24 hours:
     distance, driving time, average and top speed, fuel used and fuel economy.
 
     Args:
-        device_id: The vehicle's ID, for example "car1".
+        vehicle_id: The vehicle's ID from list_vehicles, for example "my-car".
     """
-    body = await make_api_request(f"/vehicles/{device_id}/trips/latest")
+    body = await make_api_request(f"/vehicles/{vehicle_id}/trips/latest")
     return format_trip(body)
 
 

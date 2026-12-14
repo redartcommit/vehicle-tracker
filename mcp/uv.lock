@@ -735,6 +735,7 @@ source = { editable = "." }
 dependencies = [
     { name = "httpx2" },
     { name = "mcp", extra = ["cli"] },
+    { name = "pyjwt", extra = ["crypto"] },
     { name = "uvicorn" },
 ]
 
@@ -747,6 +748,7 @@ dev = [
 requires-dist = [
     { name = "httpx2", specifier = ">=2.17.0" },
     { name = "mcp", extras = ["cli"], specifier = ">=2.3.0" },
+    { name = "pyjwt", extras = ["crypto"], specifier = ">=2.15.1" },
     { name = "uvicorn", specifier = ">=0.55.0" },
 ]
 

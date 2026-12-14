@@ -62,12 +62,12 @@ def bearer_token(authorization: str | None) -> str | None:
     return None
 
 
-def require_reader(
+def require_owner(
     vehicle_id: str,
     x_api_key: str | None = Header(default=None),
     authorization: str | None = Header(default=None),
 ) -> None:
-    """Allow one vehicle's GET routes to its owner or an admin, a dashboard ticket for that vehicle, or the read key."""
+    """Allow a vehicle's owner or an admin (signed in), or the read key. A dashboard ticket is not enough."""
     token = bearer_token(authorization)
     if token and looks_like_jwt(token):
         caller = caller_from_token(token)
@@ -75,10 +75,22 @@ def require_reader(
             return
         raise HTTPException(403, "you can only see your own vehicles")   # same answer whether the car exists or not
     if token:
+        raise HTTPException(401, "sign in first")
+    require_read_key(x_api_key)
+
+
+def require_reader(
+    vehicle_id: str,
+    x_api_key: str | None = Header(default=None),
+    authorization: str | None = Header(default=None),
+) -> None:
+    """Allow one vehicle's GET routes to everyone require_owner allows, plus a dashboard ticket for that vehicle."""
+    token = bearer_token(authorization)
+    if token and not looks_like_jwt(token):
         if ticket_vehicle(token) == vehicle_id:
             return
         raise HTTPException(401, "ticket is invalid or expired")
-    require_read_key(x_api_key)
+    require_owner(vehicle_id, x_api_key, authorization)
 
 
 def fleet_scope(
@@ -162,9 +174,9 @@ def get_latest_trip(vehicle_id: str):
     return {"data": {"id": vehicle_id, "trip": trip}}
 
 
-@app.post("/vehicles/{vehicle_id}/dashboard-ticket", dependencies=[Depends(require_read_key)])
+@app.post("/vehicles/{vehicle_id}/dashboard-ticket", dependencies=[Depends(require_owner)])
 def create_dashboard_ticket(vehicle_id: str):
-    """Trade the read key for a short-lived ticket that only reads this one vehicle."""
+    """Give the vehicle's owner a short-lived ticket that only reads this one vehicle. A ticket can't make more tickets."""
     if not os.environ.get("TICKET_SECRET"):
         raise HTTPException(503, "tickets not configured")
     ticket, expires = make_ticket(vehicle_id)
