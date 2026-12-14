@@ -16,7 +16,6 @@ mcp = MCPServer("vehicle-tracker-mcp", description="Query a DIY vehicle tracker:
 
 # Constants
 API_URL = os.environ["API_URL"].rstrip("/")
-READ_KEY = os.environ.get("READ_KEY")   # only for running this file locally over stdio; the hosted server has none
 
 # The signed-in person's access token for the request being handled. remote_app.py sets it after checking it,
 # and every API call passes it on, so the API applies that person's access: owners see their cars, admins see all.
@@ -31,9 +30,7 @@ ERROR_MESSAGES = {
 
 def auth_headers() -> dict:
     token = caller_token.get()
-    if token:
-        return {"Authorization": f"Bearer {token}"}
-    return {"X-Api-Key": READ_KEY} if READ_KEY else {}
+    return {"Authorization": f"Bearer {token}"} if token else {}
 
 
 async def make_api_request(path: str, method: str = "GET") -> Any:
@@ -50,7 +47,7 @@ async def make_api_request(path: str, method: str = "GET") -> Any:
             status = e.response.status_code
             raise ToolError(ERROR_MESSAGES.get(status, f"API returned {status}.")) from e
         except httpx2.RequestError as e:
-            # The API answered with an error status (401, 404, 503...).
+            # No answer at all: DNS, timeout or a dropped connection.
             raise ToolError(f"Couldn't reach the tracker API: {e}") from e
 
         
@@ -189,8 +186,3 @@ async def get_latest_trip(vehicle_id: str) -> str:
     """
     body = await make_api_request(f"/vehicles/{vehicle_id}/trips/latest")
     return format_trip(body)
-
-
-
-if __name__ == "__main__":
-    mcp.run(transport="stdio")

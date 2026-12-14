@@ -1,14 +1,4 @@
 # ---------- MCP server (remote) ----------
-variable "mcp_read_key" {
-  type      = string
-  sensitive = true
-}
-
-variable "mcp_token_hash" {
-  type      = string
-  sensitive = true
-}
-
 variable "dashboard_url" {
   type    = string
   default = "http://localhost:8000"

@@ -1,12 +1,10 @@
-import hashlib
-import hmac
 import os
 import json
 import re
 import urllib.error
 import urllib.request
 
-from .auth import caller_from_token, looks_like_jwt
+from .auth import Caller, caller_from_token, looks_like_jwt
 from .tickets import make_ticket, ticket_vehicle
 from fastapi import Depends, FastAPI, Header, HTTPException
 from mangum import Mangum
@@ -18,15 +16,16 @@ from .trips import latest_trip
 
 app = FastAPI(title="Sammy Telemetry API", version="0.1.0")
 
-# Browsers ask permission (an OPTIONS "preflight") before sending a key or ticket header from another site.
+# Browsers ask permission (an OPTIONS "preflight") before sending a sign-in token or ticket from another site.
 # API Gateway passes that question through to us, so the app has to answer it.
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["https://sammy-telematics.surge.sh", "http://localhost:8000"],
     allow_methods=["GET"],
-    allow_headers=["x-api-key", "authorization"],
+    allow_headers=["authorization"],
     max_age=3600,
 )
+
 
 def make_store():
     # On Lambda, Terraform sets STORE_DB=dynamo plus the table names. Locally and in tests, use memory.
@@ -42,19 +41,6 @@ def make_store():
 store = make_store()
 
 
-def hash_key(key: str) -> str:
-    return hashlib.sha256(key.encode()).hexdigest()
-
-
-def require_read_key(x_api_key: str | None = Header(default=None)) -> None:
-    """Allow GET requests only with the correct X-Api-Key, else 401."""
-    hashes = [h for h in os.environ.get("READ_KEY_HASHES", "").split(",") if h]
-    if not hashes:
-        raise HTTPException(503, "read key not configured")
-    incoming = hash_key(x_api_key or "")
-    if not any(hmac.compare_digest(incoming, h) for h in hashes):
-        raise HTTPException(401, "invalid read key")
-
 def bearer_token(authorization: str | None) -> str | None:
     """The token from an "Authorization: Bearer <token>" header, if there is one."""
     if authorization and authorization.startswith("Bearer "):
@@ -62,53 +48,51 @@ def bearer_token(authorization: str | None) -> str | None:
     return None
 
 
-def require_owner(
-    vehicle_id: str,
-    x_api_key: str | None = Header(default=None),
-    authorization: str | None = Header(default=None),
-) -> None:
-    """Allow a vehicle's owner or an admin (signed in), or the read key. A dashboard ticket is not enough."""
+def signed_in(authorization: str | None = Header(default=None)) -> Caller:
+    """The person making this request, from their Cognito sign-in token. No token, or a ticket: 401."""
     token = bearer_token(authorization)
-    if token and looks_like_jwt(token):
-        caller = caller_from_token(token)
-        if caller.is_admin or store.owner_of(vehicle_id) == caller.user_id:
-            return
-        raise HTTPException(403, "you can only see your own vehicles")   # same answer whether the car exists or not
-    if token:
+    if not token or not looks_like_jwt(token):
         raise HTTPException(401, "sign in first")
-    require_read_key(x_api_key)
+    return caller_from_token(token)
 
 
-def require_reader(
-    vehicle_id: str,
-    x_api_key: str | None = Header(default=None),
-    authorization: str | None = Header(default=None),
-) -> None:
-    """Allow one vehicle's GET routes to everyone require_owner allows, plus a dashboard ticket for that vehicle."""
+def require_owner(vehicle_id: str, authorization: str | None = Header(default=None)) -> None:
+    """Allow a vehicle's owner, or an admin. A dashboard ticket is not enough."""
+    caller = signed_in(authorization)
+    if not caller.is_admin and store.owner_of(vehicle_id) != caller.user_id:
+        raise HTTPException(403, "you can only see your own vehicles")   # same answer whether the car exists or not
+
+
+def require_reader(vehicle_id: str, authorization: str | None = Header(default=None)) -> None:
+    """Allow one vehicle's GET routes to its owner or an admin, or to a dashboard ticket for that vehicle."""
     token = bearer_token(authorization)
     if token and not looks_like_jwt(token):
         if ticket_vehicle(token) == vehicle_id:
             return
         raise HTTPException(401, "ticket is invalid or expired")
-    require_owner(vehicle_id, x_api_key, authorization)
+    require_owner(vehicle_id, authorization)
 
 
-def fleet_scope(
-    x_api_key: str | None = Header(default=None),
-    authorization: str | None = Header(default=None),
-) -> str | None:
-    """Whose cars the vehicle list shows: None means every car (admins, the read key), else one owner's user ID."""
-    token = bearer_token(authorization)
-    if token and looks_like_jwt(token):
-        caller = caller_from_token(token)
-        return None if caller.is_admin else caller.user_id
-    require_read_key(x_api_key)   # tickets only ever cover one car, so they can't open the list
-    return None
+def fleet_scope(caller: Caller = Depends(signed_in)) -> str | None:
+    """Whose cars the vehicle list shows: None means every car (admins), else one owner's user ID."""
+    return None if caller.is_admin else caller.user_id
 
 
 @app.get("/health")
 def health():
     return {"status": "ok"}
+
+
+@app.get("/me")
+def me(caller: Caller = Depends(signed_in)):
+    """Who the API thinks you are, from your sign-in token."""
+    return {"data": {"userId": caller.user_id, "admin": caller.is_admin}}
+
+
+@app.get("/vehicles")
+def all_vehicles(limit: int = 100, owner_id: str | None = Depends(fleet_scope)):
+    # Newest registered first, each with its VIN and the tracker that's in it.
+    return {"data": {"vehicles": store.all_vehicles(limit, owner_id=owner_id)}}
 
 
 @app.get("/vehicles/{vehicle_id}/location", dependencies=[Depends(require_reader)])
@@ -130,6 +114,14 @@ def get_location(vehicle_id: str):
     }
 
 
+@app.get("/vehicles/{vehicle_id}/status", dependencies=[Depends(require_reader)])
+def get_status(vehicle_id: str):
+    r = store.latest(vehicle_id)
+    if r is None:
+        raise HTTPException(status_code=404, detail="no readings")
+    return {"data": VehicleStatus.from_reading(vehicle_id, r)}
+
+
 @app.get("/vehicles/{vehicle_id}/faults", dependencies=[Depends(require_reader)])
 def get_faults(vehicle_id: str, limit: int = 20):
     faults = store.recent_faults(vehicle_id, limit)
@@ -139,30 +131,6 @@ def get_faults(vehicle_id: str, limit: int = 20):
             "faults": [{"time": r.ts.isoformat(), "codes": r.fault_codes} for r in faults],
         }
     }
-
-
-@app.get("/me")
-def me(authorization: str | None = Header(default=None)):
-    """Who the API thinks you are, from your sign-in token."""
-    token = bearer_token(authorization)
-    if not token or not looks_like_jwt(token):
-        raise HTTPException(401, "sign in first")
-    caller = caller_from_token(token)
-    return {"data": {"userId": caller.user_id, "admin": caller.is_admin}}
-
-
-@app.get("/vehicles")
-def all_vehicles(limit: int = 100, owner_id: str | None = Depends(fleet_scope)):
-    # Newest registered first, each with its VIN and the tracker that's in it.
-    return {"data": {"vehicles": store.all_vehicles(limit, owner_id=owner_id)}}
-
-
-@app.get("/vehicles/{vehicle_id}/status", dependencies=[Depends(require_reader)])
-def get_status(vehicle_id: str):
-    r = store.latest(vehicle_id)
-    if r is None:
-        raise HTTPException(status_code=404, detail="no readings")
-    return {"data": VehicleStatus.from_reading(vehicle_id, r)}
 
 
 @app.get("/vehicles/{vehicle_id}/trips/latest", dependencies=[Depends(require_reader)])

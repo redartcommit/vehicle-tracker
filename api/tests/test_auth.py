@@ -1,35 +1,21 @@
 import time
 
-import jwt
 import pytest
 from cryptography.hazmat.primitives.asymmetric import rsa
 from fastapi.testclient import TestClient
 
-from app import auth, main
-from app.main import hash_key
+from app import main
 from app.models import Reading
+from conftest import token
 
-ISSUER = "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_test"
-CLIENT = "dashboard-client"
-KEY = rsa.generate_private_key(public_exponent=65537, key_size=2048)   # stands in for Cognito's signing key
 client = TestClient(main.app)
 
 
 @pytest.fixture(autouse=True)
-def setup(monkeypatch):
-    monkeypatch.setenv("COGNITO_ISSUER", ISSUER)
-    monkeypatch.setenv("COGNITO_CLIENT_IDS", CLIENT)
-    monkeypatch.setenv("READ_KEY_HASHES", hash_key("test-read-key"))
-    monkeypatch.setattr(auth, "signing_key", lambda token, issuer: KEY.public_key())   # skip the JWKS download
+def setup():
     main.store.reset()
     main.store.add_vehicle("car1")
     main.store.save("car1", [Reading(device_id="tracker1", ts="2026-11-23T12:00:00Z", lat=27.95, lon=-82.46)])
-
-
-def token(groups=(), key=KEY, **changes):
-    claims = {"sub": "user-1", "iss": ISSUER, "token_use": "access", "client_id": CLIENT,
-              "exp": int(time.time()) + 3600, "cognito:groups": list(groups), **changes}
-    return {"Authorization": "Bearer " + jwt.encode(claims, key, algorithm="RS256")}
 
 
 def test_me_says_who_you_are():
@@ -76,9 +62,6 @@ def test_token_signed_by_someone_else_is_rejected():
     forger = rsa.generate_private_key(public_exponent=65537, key_size=2048)
     assert client.get("/vehicles/car1/status", headers=token(["admins"], key=forger)).status_code == 401
 
-
-def test_read_key_still_works():
-    assert client.get("/vehicles", headers={"X-Api-Key": "test-read-key"}).status_code == 200
 
 def test_token_with_an_audience_is_accepted():
     # A token Claude gets for the MCP server names that server in "aud". The API checks client_id instead.

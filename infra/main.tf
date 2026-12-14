@@ -14,16 +14,6 @@ locals {
   project = "sammy-telemetry"
 }
 
-variable "read_key_hash" {
-  type      = string
-  sensitive = true
-}
-
-variable "mcp_read_key_hash" {
-  type      = string
-  sensitive = true
-}
-
 variable "ticket_secret" {
   type      = string
   sensitive = true
@@ -165,7 +155,6 @@ resource "aws_lambda_function" "api" {
       STORE_DB        = "dynamo"
       TELEMATICS_TABLE = aws_dynamodb_table.telematics.name
       VEHICLES_TABLE  = aws_dynamodb_table.vehicles.name
-      READ_KEY_HASHES = "${var.read_key_hash},${var.mcp_read_key_hash}"
       TICKET_SECRET   = var.ticket_secret
       SKETCHFAB_TOKEN = var.sketchfab_token
       COGNITO_ISSUER     = "https://${aws_cognito_user_pool.people.endpoint}"
@@ -183,7 +172,7 @@ resource "aws_apigatewayv2_api" "http" {
   cors_configuration {
     allow_origins = ["https://sammy-telematics.surge.sh", "http://localhost:8000"]
     allow_methods = ["GET"]
-    allow_headers = ["x-api-key", "authorization"]
+    allow_headers = ["authorization"]
     max_age       = 3600
   }
 }
