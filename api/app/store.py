@@ -74,3 +74,13 @@ class InMemoryStore:
     def readings_since(self, vehicle_id: str, since: datetime) -> list[Reading]:
         readings = [r for r in self._readings.get(vehicle_id, []) if r.ts >= since]
         return sorted(readings, key=lambda r: r.ts)   # oldest first
+
+    def readings_between(self, vehicle_id: str, start: datetime, end: datetime) -> list[Reading]:
+        return [r for r in self.readings_since(vehicle_id, start) if r.ts < end]
+
+    # --- daily totals: kept on the vehicle, as {"2026-12-14": {...that day's totals...}} ---
+    def daily(self, vehicle_id: str) -> dict[str, dict]:
+        return dict(self.vehicle(vehicle_id).get("daily", {}))
+
+    def save_daily(self, vehicle_id: str, daily: dict[str, dict]):
+        self._vehicles[vehicle_id]["daily"] = daily

@@ -6,13 +6,14 @@ import urllib.request
 
 from .auth import Caller, caller_from_token, looks_like_jwt
 from .tickets import make_ticket, ticket_vehicle
-from fastapi import Depends, FastAPI, Header, HTTPException
+from fastapi import Depends, FastAPI, Header, HTTPException, Query
 from mangum import Mangum
 from fastapi.middleware.cors import CORSMiddleware
 from .models import VehicleStatus
 from .store import InMemoryStore
 from datetime import datetime, timedelta, timezone
 from .trips import latest_trip
+from .usage import KEEP_DAYS, summarize, totals_for
 
 app = FastAPI(title="Sammy Telemetry API", version="0.1.0")
 
@@ -140,6 +141,18 @@ def get_latest_trip(vehicle_id: str):
     if trip is None:
         raise HTTPException(status_code=404, detail="no trips in the last 24 hours")
     return {"data": {"id": vehicle_id, "trip": trip}}
+
+
+@app.get("/vehicles/{vehicle_id}/usage", dependencies=[Depends(require_reader)])
+def get_usage(vehicle_id: str, days: int = Query(default=7, ge=1, le=KEEP_DAYS)):
+    """Driving time, idle time, distance and fuel over the last few days, today included."""
+    today = datetime.now(timezone.utc).date()
+    first = today - timedelta(days=days - 1)
+    # Finished days come from storage, already added up by the nightly job. Only today is worked out now.
+    by_day = {day: totals for day, totals in store.daily(vehicle_id).items() if str(first) <= day < str(today)}
+    by_day[str(today)] = totals_for(store, vehicle_id, today)
+    return {"data": {"id": vehicle_id, "days": days, "usage": summarize(by_day.values()),
+                     "byDay": [{"day": day, **summarize([totals])} for day, totals in sorted(by_day.items())]}}
 
 
 @app.post("/vehicles/{vehicle_id}/dashboard-ticket", dependencies=[Depends(require_owner)])

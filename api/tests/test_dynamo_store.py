@@ -219,3 +219,23 @@ def test_duplicate_in_same_batch_is_saved_once(store):
 def test_recent_faults_respects_limit(store):
     store.save("car1", [reading(m, fault_codes=["P0420"]) for m in range(3)])
     assert len(store.recent_faults("car1", limit=2)) == 2
+
+def test_readings_between_keeps_the_start_and_drops_the_end(store):
+    store.save("car1", [reading(m) for m in range(10)])
+    at = lambda minute: datetime(2026, 12, 3, 12, minute, tzinfo=timezone.utc)
+    assert [r.ts.minute for r in store.readings_between("car1", at(3), at(6))] == [3, 4, 5]
+
+
+def test_daily_totals_live_on_the_vehicle_row_and_leave_the_rest_alone(store):
+    totals = {"trips": 2, "driving_hours": 1.25, "idle_hours": 0.2, "distance_miles": 41.7,
+              "fuel_gallons": 1.84, "idle_fuel_gallons": 0.11, "fuel_hours": 1.45}
+    store.add_vehicle("car1", vin="WP0ZZZ99ZTS390000", owner_id="user-1")
+    store.add_vehicle("car2")
+    assert store.daily("car1") == {}
+    store.save_daily("car1", {"2026-12-03": totals, "2026-12-05": {**totals, "trips": 1}})
+    assert store.daily("car1") == {"2026-12-03": totals, "2026-12-05": {**totals, "trips": 1}}
+    assert store.daily("car2") == {}
+    assert store.owner_of("car1") == "user-1" and store.vehicle_for_vin("WP0ZZZ99ZTS390000") == "car1"   # the owner and VIN are untouched
+    store.add_vehicle("car1", owner_id="user-2")                                                        # and changing them keeps the totals
+    assert len(store.daily("car1")) == 2
+    assert [car["id"] for car in store.all_vehicles(owner_id="user-2")] == ["car1"]

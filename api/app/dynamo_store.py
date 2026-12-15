@@ -33,7 +33,8 @@ class DynamoStore:
     #   vehicles:    who owns this car?                                   (vehicle_id)
     #                which cars are mine? / which car has this VIN?       (the by_owner and by_vin indexes)
     #   devices:     which vehicle is this tracker in right now?          (device_id)
-    # The API only reads the first two. The MQTT ingest Lambda and the scripts use all three.
+    # The vehicles row also carries "daily": a JSON object of that car's totals for each day, written by the nightly rollup.
+    # The API only reads. The MQTT ingest Lambda writes readings, and the rollup Lambda writes the daily totals.
     def __init__(self, telematics_table: str, vehicles_table: str, devices_table: str | None = None):
         db = boto3.resource("dynamodb")
         self._telematics = db.Table(telematics_table)
@@ -155,3 +156,19 @@ class DynamoStore:
         items = all_items(self._telematics.query,   # oldest first by default
                           KeyConditionExpression=Key("vehicle_id").eq(vehicle_id) & Key("ts").gte(ts_key(since)))
         return [Reading.model_validate(i) for i in items]
+
+    def readings_between(self, vehicle_id: str, start: datetime, end: datetime) -> list[Reading]:
+        items = all_items(self._telematics.query,
+                          KeyConditionExpression=Key("vehicle_id").eq(vehicle_id) & Key("ts").between(ts_key(start), ts_key(end)))
+        return [r for r in map(Reading.model_validate, items) if r.ts < end]
+
+    # --- daily totals: a JSON object on the vehicle's row, {"2026-12-14": {...that day's totals...}} ---
+    def daily(self, vehicle_id: str) -> dict[str, dict]:
+        stored = self.vehicle(vehicle_id).get("daily", {})
+        return {day: {k: float(v) for k, v in totals.items()} for day, totals in stored.items()}
+
+    def save_daily(self, vehicle_id: str, daily: dict[str, dict]):
+        # One writer (the nightly rollup) replaces the whole object, so there's nothing to merge.
+        self._vehicles.update_item(Key={"vehicle_id": vehicle_id}, UpdateExpression="SET #daily = :d",
+                                   ExpressionAttributeNames={"#daily": "daily"},
+                                   ExpressionAttributeValues={":d": json.loads(json.dumps(daily), parse_float=Decimal)})   # DynamoDB needs Decimal, not float
