@@ -8,8 +8,16 @@ A live fleet dashboard for the vehicle tracker (SAMMY Telematics): a fleet view 
     python3 -m http.server 8000
 
 Open http://localhost:8000, tap the gear, enter the API URL and tap **Sign in**.
-The open vehicle is read every 3 seconds (`/vehicles/{id}/status`) and its latest trip every minute.
-The rest of the fleet is read every 10 seconds: `/vehicles` for the list, then one status request per vehicle.
+## Live updates
+
+Signed in, the page opens one connection to AWS IoT Core (MQTT over WebSockets) and readings are pushed to it the moment
+the car sends them. It connects with the same sign-in token the API takes; a gatekeeper Lambda on the AWS side checks it and
+lets the page listen only to your own vehicles (`live/<vehicle>`), or to every vehicle for an admin. The menu shows "Live stream on".
+
+Asking the API is the fallback. While the stream is up the page only checks in every 30 seconds. If the stream drops, it goes
+back to asking: the open vehicle every 3 seconds (`/vehicles/{id}/status`), the rest of the fleet every 10. It keeps trying to
+reconnect by itself. A link from Claude carries a ticket, not a sign-in, so that page always asks on a timer.
+The latest trip is read every minute either way.
 
 ## Sign in
 

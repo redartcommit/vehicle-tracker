@@ -11,7 +11,7 @@ import hashlib
 import logging
 
 from pydantic import ValidationError
-
+from .live import publish
 from .main import store
 from .models import Reading
 
@@ -58,4 +58,5 @@ def handler(event, context):
         log.warning("tracker %s isn't in a vehicle yet and sent no VIN: run scripts/assign.py", device)
         return {"accepted": 0}
     store.save(vehicle_id, [reading])
+    publish(vehicle_id, reading)   # push it to any dashboard watching this car
     return {"accepted": 1}

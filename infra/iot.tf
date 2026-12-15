@@ -66,6 +66,10 @@ data "aws_iam_policy_document" "ingest" {
     actions   = ["dynamodb:GetItem", "dynamodb:UpdateItem", "dynamodb:Query"] # find a car by VIN, make or update it
     resources = [aws_dynamodb_table.vehicles.arn, "${aws_dynamodb_table.vehicles.arn}/index/by_vin"]
   }
+  statement {
+    actions   = ["iot:Publish"] # push each saved reading to dashboards watching that car
+    resources = ["${local.iot_arn}:topic/live/*"]
+  }
 }
 
 resource "aws_iam_role_policy" "ingest" {
@@ -91,6 +95,7 @@ resource "aws_lambda_function" "iot_ingest" {
       TELEMATICS_TABLE = aws_dynamodb_table.telematics.name
       DEVICES_TABLE    = aws_dynamodb_table.devices.name
       VEHICLES_TABLE   = aws_dynamodb_table.vehicles.name
+      IOT_ENDPOINT     = data.aws_iot_endpoint.data.endpoint_address
     }
   }
 

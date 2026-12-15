@@ -294,6 +294,7 @@
     nav .badge { position: static; margin-left: auto; }
     nav .narrow, nav .ln { display: none; } nav .lw { display: inline; }                         /* live data and "more" only exist on a phone */
     nav .navfoot { display: block; margin-top: auto; padding-top: 12px; border-top: 1px solid var(--line); }
+    nav .navfoot #navLive.on { color: var(--ok); }
     nav .navfoot p { margin: 8px 10px 0; color: var(--dim); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
     /* Middle column */
@@ -429,6 +430,7 @@
     <div class="navfoot">
       <button id="btnNavSetup"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 3v2.5M12 18.5V21M3 12h2.5M18.5 12H21M5.6 5.6l1.8 1.8M16.6 16.6l1.8 1.8M5.6 18.4l1.8-1.8M16.6 7.4l1.8-1.8"/></svg>Settings</button>
       <p id="navWho"></p>
+      <p id="navLive"></p>
     </div>
   </nav>
 
@@ -479,6 +481,7 @@
     <div class="grab"></div>
     <header><button data-close>×</button><h2 class="head">Connection</h2></header>
     <p class="note">Saved only in this browser. Sign in to see your own vehicles.</p>
+    <p class="note" id="liveNote"></p>
     <label for="inApi">API URL</label><input id="inApi" placeholder="https://xxxx.execute-api.us-east-1.amazonaws.com" autocomplete="off" spellcheck="false">
     <div id="signedOut"><button class="primary" id="btnSignIn">Sign in</button></div>
     <div id="signedIn" hidden><p class="note who">Signed in as <b id="who"></b></p><button class="ghost" id="btnSignOut">Sign out</button></div>
@@ -501,6 +504,7 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/fflate@0.8.2/umd/index.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/mqtt@5.17.0/dist/mqtt.min.js"></script>
 <script>
 "use strict";
 const $ = id => document.getElementById(id);
@@ -525,6 +529,9 @@ try {
   ticket = sessionStorage.getItem("vt.ticket") || "";
 } catch {}
 const POLL_MS = 3000, TRIP_MS = 60000, FRESH_S = 90;
+const QUIET_MS = 30000;                                       // while the live stream is up, only check in with the API this often
+// Where the live stream comes from: this account's AWS IoT address and the name of its gatekeeper. Public values, like the sign-in address.
+const IOT_HOST = "a10ma67nqqc61m-ats.iot.us-east-1.amazonaws.com", LIVE_AUTH = "sammy-live";
 
 // ---------- Sign-in (Amazon Cognito, OAuth authorization code flow with PKCE) ----------
 // 1. Sign in sends you to Cognito's sign-in page. Your password is typed there, never here.
@@ -923,16 +930,23 @@ function renderTrip(t) {
 }
 
 // ---------- Polling ----------
-let pollTimer, tripTimer, failures = 0;
+let pollTimer, tripTimer, failures = 0, polledAt = 0;
+const older = (a, b) => !!(a && b && new Date(a.time) < new Date(b.time));   // is reading a older than reading b?
 async function poll() {
-  try { const s = await api(`/vehicles/${encodeURIComponent(cfg.device)}/status`); notice = ""; failures = 0; Fleet.status[cfg.device] = s; await render(s); drawPages(); Splash.ready(); }
+  if (Live.up && last && Date.now() - polledAt < QUIET_MS) return;           // the live stream is delivering: asking too would be wasted
+  polledAt = Date.now();
+  try {
+    const s = await api(`/vehicles/${encodeURIComponent(cfg.device)}/status`); notice = ""; failures = 0;
+    if (!older(s, last)) { Fleet.status[cfg.device] = s; await render(s); }  // a pushed reading may have beaten this answer
+    drawPages(); Splash.ready();
+  }
   catch (e) {
     Splash.ready();
     if (e.status === 401 && ticket) {                         // the pass ran out: drop it and say so
       stop(); ticket = ""; try { sessionStorage.removeItem("vt.ticket"); } catch {}
       notice = "This link has expired"; showAge(); toast("Link expired. Ask Claude for a new one."); return;
     }
-    if (e.status === 401 || e.status === 503) { stop(); Fleet.stop(); openSetup(); $("setupErr").textContent = Auth.signedIn ? "Your sign-in ran out. Sign in again." : "Sign in to see your vehicles."; return; }
+    if (e.status === 401 || e.status === 503) { stop(); Fleet.stop(); Live.stop(); openSetup(); $("setupErr").textContent = Auth.signedIn ? "Your sign-in ran out. Sign in again." : "Sign in to see your vehicles."; return; }
     if (e.status === 403) { stop(); openSetup(); $("setupErr").textContent = "Your account can't see that vehicle. Pick one of yours."; return; }
     if (e.status === 404) notice = "No readings from this vehicle yet";
     else if (++failures >= 2) notice = "Can't reach the API, retrying…";
@@ -964,8 +978,9 @@ const Fleet = {
   },
   get hasFleet() { return !ticket && (this.admin || this.cars.length > 1); },   // the fleet pages are for admins and people with several cars
   async refresh() {
+    this.refreshedAt = Date.now();
     await Promise.all(this.cars.map(async car => {
-      try { this.status[car.id] = await api(`/vehicles/${encodeURIComponent(car.id)}/status`); }
+      try { const s = await api(`/vehicles/${encodeURIComponent(car.id)}/status`); if (!older(s, this.status[car.id])) this.status[car.id] = s; }
       catch (e) { if (e.status === 404) this.status[car.id] = null; }     // registered, but no readings yet
       const vin = this.status[car.id]?.vin || car.vin;
       if (vin && !this.info[car.id]) { this.info[car.id] = {}; decodeVin(vin).then(i => { this.info[car.id] = i; drawPages(); }); }
@@ -977,7 +992,7 @@ const Fleet = {
     this.failed = false;
     try { await this.load(); } catch { this.failed = true; this.cars = cfg.device ? [{ id: cfg.device }] : []; }
     await this.refresh();
-    this.timer = setInterval(() => this.refresh().catch(() => {}), FLEET_MS);
+    this.timer = setInterval(() => { if (!Live.up || Date.now() - this.refreshedAt >= QUIET_MS * 2) this.refresh().catch(() => {}); }, FLEET_MS);
   },
   stop() { clearInterval(this.timer); },
   // Loaded only when their page is opened: one request per vehicle is fine for a small fleet.
@@ -995,6 +1010,55 @@ const Fleet = {
     drawPages();
   },
 };
+// ---------- Live stream: readings are pushed over one open connection to AWS IoT Core, instead of asked for on a timer ----------
+// The page connects with the same sign-in token the API takes. A gatekeeper on the AWS side checks it and allows
+// listening only to your own vehicles (every vehicle for an admin). Asking the API stays as the fallback:
+// if the stream drops, the page goes back to asking every few seconds until the stream returns.
+const Live = {
+  client: null, up: false, wait: 0, timer: 0,
+  async start() {
+    this.stop();
+    if (ticket || !window.mqtt) return;                       // a link's pass can't open the stream; that page keeps asking
+    const token = await Auth.fresh().catch(() => "");
+    if (!token) return;
+    let client;
+    try {
+      client = this.client = mqtt.connect(`wss://${IOT_HOST}/mqtt?x-amz-customauthorizer-name=${LIVE_AUTH}`, {
+        clientId: "web-" + randomText().slice(0, 16),         // the gatekeeper only lets browsers connect under a web- name
+        username: "dashboard", password: token,               // the token rides as the password
+        protocolVersion: 4, keepalive: 30, connectTimeout: 10000, reconnectPeriod: 0 });   // reconnecting is done below, with a fresh token
+    } catch { return; }                                       // this browser can't open the stream: asking on a timer carries on
+    client.on("connect", () => { if (client !== this.client) return; this.up = true; this.wait = 0; this.listen(); showLive(); });
+    client.on("message", (topic, payload) => { try { this.got(JSON.parse(payload.toString())); } catch {} });
+    client.on("error", () => {});
+    client.on("close", () => {                                // dropped, refused, or the hour-long session ended: try again, slower each time
+      if (client !== this.client) return;
+      this.client = null; this.up = false; client.end(true); showLive();
+      this.wait = Math.min(60000, (this.wait || 2500) * 2); this.timer = setTimeout(() => this.start(), this.wait);
+    });
+  },
+  // Ask for the vehicles you may hear: one topic per car, or everything at once for an admin.
+  listen() {
+    const topics = Fleet.admin ? ["live/#"] : Fleet.cars.map(car => car.id).filter(id => /^[A-Za-z0-9_.-]{1,64}$/.test(id)).map(id => "live/" + id);
+    for (const topic of topics) this.client.subscribe(topic, { qos: 0 });
+  },
+  // A reading arrived. It has the same shape as the API's status answer, so it goes down the same path.
+  got(s) {
+    if (!s || !s.id || !s.time || older(s, Fleet.status[s.id])) return;       // ignore a late, out-of-order one
+    Fleet.status[s.id] = s;
+    if (s.id === cfg.device) { notice = ""; failures = 0; render(s); }
+    drawPages();
+  },
+  stop() { clearTimeout(this.timer); const client = this.client; this.client = null; this.up = false; this.wait = 0; if (client) client.end(true); showLive(); },
+};
+function showLive() {
+  const text = Live.up ? "Live stream on" : ticket ? "" : `Checking every ${POLL_MS / 1000} seconds`;
+  $("navLive").textContent = Auth.signedIn ? text : ""; $("navLive").classList.toggle("on", Live.up);
+  $("liveNote").textContent = !Auth.signedIn ? "" : Live.up ? "Live updates: streaming. New readings arrive the moment the car sends them."
+    : `Live updates: checking every ${POLL_MS / 1000} seconds. The live stream connects by itself when it can.`;
+}
+window.addEventListener("online", () => { if (!Live.up && Auth.signedIn && cfg.api) Live.start(); });
+
 // Why a fleet page has nothing to show: say which it is, so "no vehicles" never hides "not signed in"
 function emptyFleet() {
   if (!ticket && !Auth.signedIn) return "Sign in to see your vehicles. Open Settings to sign in.";
@@ -1173,7 +1237,7 @@ $("btnSignIn").onclick = () => {
   cfg.api = api0; store.set("api", cfg.api);                  // remembered, so the page knows where to ask when you come back
   Auth.signIn().catch(() => { $("setupErr").textContent = "Couldn't start sign-in in this browser."; });
 };
-$("btnSignOut").onclick = () => { stop(); Fleet.stop(); Auth.signOut(); };
+$("btnSignOut").onclick = () => { stop(); Fleet.stop(); Live.stop(); Auth.signOut(); };
 $("btnSave").onclick = async () => {
   const api0 = $("inApi").value.trim(), dev0 = $("inDev").value;
   if (!/^https:\/\//.test(api0) || !Auth.signedIn) { $("setupErr").textContent = "Enter the API URL (https://…), then sign in."; return; }
@@ -1187,7 +1251,7 @@ $("btnSave").onclick = async () => {
     if (!pick) { $("setupErr").textContent = "Connected. Pick a vehicle, then tap Connect again."; return; }
     cfg.device = pick;
     store.set("api", cfg.api); store.set("device", cfg.device);
-    closeSheets(); start(); Fleet.start().then(() => { if (!Fleet.hasFleet && $("phone").dataset.view === "fleet") go("home"); });
+    closeSheets(); start(); Fleet.start().then(() => { if (!Fleet.hasFleet && $("phone").dataset.view === "fleet") go("home"); Live.start(); });
   } catch (e) {
     $("setupErr").textContent = e.status === 401 ? "Your sign-in ran out. Sign in again." : e.status ? "The API answered with an error (" + e.status + ")." : "Couldn't reach that API URL.";
   }
@@ -1657,6 +1721,7 @@ if (lastVin && store.get("model." + lastVin, null)) { Splash.wait(); CarModel.en
   if (cfg.api && (ticket || Auth.signedIn)) {
     if (cfg.device) start();
     await Fleet.start();
+    Live.start();                                             // open the live stream now that we know which vehicles are yours
     // A fleet on a wide screen opens on the overview, like a fleet manager's desk. A phone, a single car, or a link to one car opens on the car.
     if (Fleet.hasFleet && innerWidth >= 1024) go("fleet");
     if (!cfg.device && Fleet.cars.length) { cfg.device = Fleet.cars[0].id; store.set("device", cfg.device); start(); }
