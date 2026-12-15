@@ -8,11 +8,11 @@ const char* const ELM_HOST = "192.168.4.26";  // your laptop local network IP
 const uint16_t ELM_PORT = 35001;              // socat relay: emulator only listens on localhost:35000, so socat forwards 35001 to it
 
 // How often to read from ELM327
-const uint32_t FAST_MS = 1000;    // fast readings (rpm, speed, coolant): every second
+const uint32_t FAST_MS = 250;     // pause between passes. Reading the car and sending take most of a second on their own
 const uint32_t SLOW_MS = 30000;   // slow readings + fault codes: every 30 seconds
 
 // How often to send a reading to AWS IoT Core
-const uint32_t SEND_DRIVING_MS = 2000;    // while driving. A loop pass takes 1-2 s, so in practice every 2-3 s
+const uint32_t SEND_ACTIVE_MS  = 1000;    // engine running or car moving: about one reading a second
 const uint32_t SEND_PARKED_MS  = 60000;   // parked, or the car isn't answering
 const float    DRIVING_MPH     = 2.0;     // above this counts as driving
 const uint32_t RETRY_MS        = 30000;   // after a drop, try to reconnect this often

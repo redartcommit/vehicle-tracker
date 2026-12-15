@@ -106,10 +106,10 @@ void loop() {
   if (gps.valid) Serial.printf("GPS %.6f, %.6f at %s\n", gps.lat, gps.lon, gps.ts.c_str());
   else Serial.println("GPS: no fix yet");
 
-  // Queue a reading: often while driving, once a minute when parked.
+  // Queue a reading: about once a second while the engine runs or the car moves, once a minute when parked.
   // No GPS fix = nothing to send (lat/lon are required).
-  bool driving = latest("speed_mph") > DRIVING_MPH;   // NAN (car not answering) counts as parked
-  if (millis() - lastQueued >= (driving ? SEND_DRIVING_MS : SEND_PARKED_MS)) {
+  bool active = latest("rpm") > 0 || latest("speed_mph") > DRIVING_MPH;   // NAN (car not answering) counts as parked
+  if (millis() - lastQueued >= (active ? SEND_ACTIVE_MS : SEND_PARKED_MS)) {
     lastQueued = millis();
     if (gps.valid) queueReading(gps, values, faults, faultCount);
     else Serial.println("Not sending: waiting for GPS fix");
