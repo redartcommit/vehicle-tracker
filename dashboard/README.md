@@ -1,6 +1,6 @@
 # Dashboard
 
-A live, phone-style dashboard for the vehicle tracker (SAMMY Telematics). One page, no build step.
+A live fleet dashboard for the vehicle tracker (SAMMY Telematics): a fleet view on a wide screen, a phone-style app on a phone. One page, no build step.
 
 ## Run it
 
@@ -8,7 +8,8 @@ A live, phone-style dashboard for the vehicle tracker (SAMMY Telematics). One pa
     python3 -m http.server 8000
 
 Open http://localhost:8000, tap the gear, enter the API URL and tap **Sign in**.
-The page polls `/vehicles/{id}/status` every 3 seconds and `/vehicles/{id}/trips/latest` every minute.
+The open vehicle is read every 3 seconds (`/vehicles/{id}/status`) and its latest trip every minute.
+The rest of the fleet is read every 10 seconds: `/vehicles` for the list, then one status request per vehicle.
 
 ## Sign in
 
@@ -36,16 +37,40 @@ The Connection sheet (gear) is where you sign in.
 
 One page, two layouts, switched by screen width:
 
-- **Phone** (under 1024 px wide): the phone-style app with Home, Live and Trip tabs.
-- **Desktop** (1024 px and wider): everything on one screen. A rail on the left, the car, cards and map in the middle,
-  and the live gauge and readings on the right. Sheets open as a dialog in the middle.
+- **Desktop** (1024 px and wider): laid out like a fleet platform. A menu on the left (Fleet Overview, Vehicle, Alerts,
+  Maintenance, Fuel, Latest Trip), and the page beside it. It opens on Fleet Overview.
+- **Phone** (under 1024 px wide): the phone-style app. The bottom bar has Fleet, Vehicle, Live, Alerts and More
+  (Maintenance, Fuel, Latest trip, Settings). It opens on the vehicle.
+
+The Fleet link shows only for admins and for people with more than one vehicle (the page asks the API's `/me` and `/vehicles`).
+With one car, or a link from Claude (which covers one vehicle), the page opens on that vehicle in both layouts.
 
 ## Screens
 
 - **Loading:** a 3D car spins on a turntable while the first reading loads, then faces front and drives off down a road. Tap to skip.
-- **Home:** the car, fault codes, fuel, four live readings (tap Customize to choose them) and a map.
-- **Live:** speed and RPM gauge, coolant, battery, fuel flow and a speed history.
-- **Trip Data:** tap the fuel card. Shows the overview and the latest trip.
+- **Fleet Overview:** counts (vehicles, driving, idling, flagged), a searchable vehicle list sorted with moving vehicles first,
+  and one map with every vehicle. Markers match the list: green triangle = driving, yellow = idling, gray = parked, hollow = not reporting.
+- **Vehicle:** the 3D car from the loading screen, standing on its road (drag sideways to look around it; while the car is driving,
+  the road runs under it at the car's speed), its health, fuel, four live readings (tap Customize to choose them) and a map. On desktop the live gauge sits beside it.
+- **Live** (phone): speed and RPM gauge, coolant, battery, fuel flow and a speed history.
+- **Alerts:** everything that needs attention across the fleet, most serious first, each with what to do about it.
+- **Maintenance:** per vehicle: fault codes explained, odometer, battery and engine temperature with a plain verdict, and codes seen earlier that aren't active now.
+- **Fuel:** per vehicle: fuel level, fuel being used right now, the last 7 days (distance, driving time, idle time, fuel used, fuel burned idling, mpg)
+  and the latest trip. The 7-day numbers come from the API's `/vehicles/{id}/usage` route.
+- **Trip Data:** the overview and the latest trip for the open vehicle.
+
+## Plain language
+
+The dashboard says what a reading means, not only what it is. All of it lives in one place in `index.html`
+("Plain words for what the car reports"), so every page agrees:
+
+- **Fault codes:** common codes get a plain name, a severity and what to do ("Cylinder 1 is misfiring (P0301)").
+  Codes not in the list fall back to their family ("Transmission problem").
+- **Alerts** are worked out from the latest reading: a fault code, engine running hot (230 °F and up), battery not charging
+  (under 13.0 V with the engine running), battery low (under 12.0 V with it off), low fuel (under 15%),
+  tracker unplugged, and not reporting (no reading for a day).
+
+Nothing is stored for alerts: they describe the latest reading, so they clear by themselves when the reading does.
 
 ## Look
 
@@ -68,7 +93,7 @@ Only the make, model and year go to Sketchfab, never the VIN. If the API has no 
 
 ## Car image
 
-Without an image, the home screen draws line art. To generate a picture of the actual car from its VIN:
+The vehicle page shows the 3D car. Where 3D isn't available (no WebGL), it draws line art, or this picture if you make one. To generate a picture of the actual car from its VIN:
 
     export OPENAI_API_KEY=...
     python3 make_car_image.py <VIN> --color "your paint color"
