@@ -1,6 +1,6 @@
 # Dashboard
 
-A live fleet dashboard for the vehicle tracker (SAMMY Telematics): a fleet view on a wide screen, a phone-style app on a phone. One page, no build step.
+A live fleet dashboard for the vehicle tracker (SAMMY Telematics): a fleet view on a wide screen, a phone-style app on a phone. One page, plain files, no build step.
 
 ## Run it
 
@@ -8,6 +8,38 @@ A live fleet dashboard for the vehicle tracker (SAMMY Telematics): a fleet view 
     python3 -m http.server 8000
 
 Open http://localhost:8000, tap the gear, enter the API URL and tap **Sign in**.
+## How the code is laid out
+
+`index.html` holds the page's structure, `css/app.css` its look, and `js/` its behavior as small modules the browser loads directly.
+
+| File | What it does |
+|---|---|
+| `js/main.js` | Where the page starts |
+| `js/config.js` | Settings and the few values every part shares |
+| `js/util.js` | Small helpers |
+| `js/auth.js` | Sign-in with Cognito |
+| `js/api.js` | Talking to the tracker API, decoding a VIN |
+| `js/readings.js` | What the car reports, in plain words: readings, fault codes, alerts |
+| `js/vehicle.js` | The vehicle page and its timers |
+| `js/fleet.js` | The fleet and its pages: Overview, Alerts, Maintenance, Fuel |
+| `js/live.js` | The live stream from AWS IoT Core |
+| `js/admin.js` | The Admin page |
+| `js/shell.js` | The menu, pop-up sheets and Settings |
+| `js/pick.js` | Picks the closest Sketchfab model for a car |
+| `js/models.js` | Downloads, caches and loads that model |
+| `js/car3d.js` | The 3D car: loading screen, vehicle page, small loader |
+
+In the browser console, `sammy` holds the main parts, e.g. `sammy.go("fleet")`.
+
+## Tests
+
+A real browser against a pretend API, covering the paths that matter most: landing on your car, the admin's fleet,
+switching cars, a link from Claude, an admin action, and an expired sign-in.
+
+    pip install pytest playwright
+    playwright install chromium
+    pytest dashboard/tests
+
 ## Live updates
 
 Signed in, the page opens one connection to AWS IoT Core (MQTT over WebSockets) and readings are pushed to it the moment
@@ -28,7 +60,7 @@ Sign-in uses Amazon Cognito with the OAuth authorization code flow and PKCE:
 3. Every API call carries the access token. Owners see their own vehicles, admins see all of them.
 
 The access token lasts an hour and lives only in memory. A refresh token in this browser's storage keeps you
-signed in for 30 days. The Cognito address and client ID in `index.html` are public values, not secrets.
+signed in for 30 days. The Cognito address and client ID in `js/auth.js` are public values, not secrets.
 Cognito only sends people back to the addresses on its app client: the Surge site and `http://localhost:8000/`.
 
 ## Open it from Claude
@@ -55,7 +87,8 @@ With one car, or a link from Claude (which covers one vehicle), the page opens o
 
 ## Screens
 
-- **Loading:** a 3D car spins on a turntable while the first reading loads, then faces front and drives off down a road. Tap to skip.
+- **Loading:** a 3D car spins on a turntable while the first reading and the car's own 3D model load. When the model is ready the
+  built-in car turns into it, then it faces front and drives off down a road. It waits up to 45 seconds for a model. Tap to skip.
 - **Fleet Overview:** counts (vehicles, driving, idling, flagged), a searchable vehicle list sorted with moving vehicles first,
   and one map with every vehicle. Markers match the list: green triangle = driving, yellow = idling, gray = parked, hollow = not reporting.
 - **Vehicle:** the 3D car from the loading screen, standing on its road (drag sideways to look around it; while the car is driving,
@@ -66,11 +99,25 @@ With one car, or a link from Claude (which covers one vehicle), the page opens o
 - **Fuel:** per vehicle: fuel level, fuel being used right now, the last 7 days (distance, driving time, idle time, fuel used, fuel burned idling, mpg)
   and the latest trip. The 7-day numbers come from the API's `/vehicles/{id}/usage` route.
 - **Trip Data:** the overview and the latest trip for the open vehicle.
+- **Admin** (admins only): invite people, and manage vehicles one at a time: search for a vehicle, set its owner and put a tracker in it,
+  or use Add to register a new one. Each action is one call to
+  the admin API (`/admin/...`), which checks again that you're an admin. New trackers are still provisioned with `scripts/provision_device.py`.
+
+## While the admin page loads
+
+The admin page takes a couple of seconds to answer. The first time, gray bars stand in for the rows of each card. After that, what you saw
+last time shows at once and is brought up to date behind the scenes. A small copy of the built-in car turns in the corner until the answer
+is in. It is drawn by the same 3D renderer as the main car, so nothing extra is downloaded.
+
+## Last known values
+
+With the engine off, the car's computer stops answering, so a parked reading has a position but no fuel, battery or odometer.
+The page remembers the last value it saw for each (and the VIN), per vehicle, in this browser, and shows that in place of a blank.
+The "updated ... ago" line still says how old the reading is.
 
 ## Plain language
 
-The dashboard says what a reading means, not only what it is. All of it lives in one place in `index.html`
-("Plain words for what the car reports"), so every page agrees:
+The dashboard says what a reading means, not only what it is. All of it lives in one place, `js/readings.js`, so every page agrees:
 
 - **Fault codes:** common codes get a plain name, a severity and what to do ("Cylinder 1 is misfiring (P0301)").
   Codes not in the list fall back to their family ("Transmission problem").
@@ -95,15 +142,9 @@ for each download link, so the token never reaches the browser.
 2. It searches Sketchfab's free downloadable models and scores them: the make must match, then the model counts most, then the closest year. Parts, logos, wrecks and race versions are pushed down.
 3. It downloads the best match, keeps it in the browser's cache for that VIN, and shows it on the loading screen. Later visits make no Sketchfab calls.
 
-Under the map, "Try another model" moves to the next best match and "Flip the car around" fixes a model that faces backward.
+Under the map, "Try another model" moves to the next best match and "Flip the car around" shows the car from its other end:
+the car and its road turn together, so on the loading screen and on the page it still drives nose-first (flipped, it drives away from you).
+Both reload the page and bring you back to the screen you were on.
 The credit line there names the model, its author and its license, which Sketchfab's terms require.
 Only the make, model and year go to Sketchfab, never the VIN. If the API has no token, or nothing matches, the built-in sedan is shown.
-
-## Car image
-
-The vehicle page shows the 3D car. Where 3D isn't available (no WebGL), it draws line art, or this picture if you make one. To generate a picture of the actual car from its VIN:
-
-    export OPENAI_API_KEY=...
-    python3 make_car_image.py <VIN> --color "your paint color"
-
-It saves `cars/<VIN>.png`, which the page picks up on reload. `cars/` is ignored by Git, because the file name is the full VIN.
+Where the browser can't draw 3D at all, an outline car is shown instead.

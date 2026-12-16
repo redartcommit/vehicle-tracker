@@ -1,7 +1,7 @@
 // Show which Sketchfab model the dashboard would pick for a VIN.
 // Usage (from the dashboard folder):  node pick_model.mjs W1KAF4GB3NR060350
 //
-// It runs the dashboard's own picker code, copied out of index.html,
+// It runs the dashboard's own picker code (js/pick.js),
 // so what you see here is exactly what the page would choose.
 
 import { readFileSync } from "node:fs";
@@ -12,12 +12,10 @@ if (vin.length !== 17) {
   process.exit(1);
 }
 
-// 1. Load the picker straight from index.html (findModels, scoreModel and the word lists).
-const html = readFileSync(new URL("./index.html", import.meta.url), "utf8");
-const start = html.indexOf("// ---------- Pick the closest free Sketchfab model");
-const end = html.indexOf("// ---------- Download, cache and load that model");
-if (start < 0 || end < 0) throw new Error("Couldn't find the picker in index.html");
-const { findModels, scoreModel, norm, MAKE_ALIASES } = new Function(html.slice(start, end) + "\nreturn { findModels, scoreModel, norm, MAKE_ALIASES };")();
+// 1. Load the picker the page uses (findModels, scoreModel and the word lists). The file is read as text, with its
+//    "export" words taken off, so this works on any version of Node without extra setup.
+const picker = readFileSync(new URL("./js/pick.js", import.meta.url), "utf8").replace(/^export /gm, "");
+const { findModels, scoreModel, norm, MAKE_ALIASES } = new Function(picker + "\nreturn { findModels, scoreModel, norm, MAKE_ALIASES };")();
 
 // 2. Decode the VIN with NHTSA, the same way the page does.
 const v = (await (await fetch(`https://vpic.nhtsa.dot.gov/api/vehicles/DecodeVinValues/${vin}?format=json`)).json()).Results[0];
