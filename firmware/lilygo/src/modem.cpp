@@ -120,14 +120,14 @@ bool mqttConnect(const char* endpoint, const char* clientId, const char* cert, c
     sendAT("AT+CSSLCFG=\"ignorertctime\"," + c + ",1");
     sendAT("AT+CSSLCFG=\"sni\"," + c + ",\"" + String(endpoint) + "\"");
   }
-  
+
   sendAT("AT+SMSSL=1,\"awsroot.pem\",\"device.crt\"");   // MQTT over TLS: trust Amazon's root CA, log in with this board's certificate
 
   // 3. Where to connect and who we are
   sendAT("AT+SMDISC");   // drop a connection left over from before a re-flash
   sendAT("AT+SMCONF=\"URL\",\"" + String(endpoint) + "\",8883");
   sendAT("AT+SMCONF=\"CLIENTID\",\"" + String(clientId) + "\"");
-  sendAT("AT+SMCONF=\"KEEPTIME\",60");
+  sendAT("AT+SMCONF=\"KEEPTIME\",30");
   sendAT("AT+SMCONF=\"CLEANSS\",1");
 
   // 4. Connect. The TLS handshake happens here, once, instead of on every send
