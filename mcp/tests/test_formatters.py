@@ -94,3 +94,11 @@ def test_usage_with_no_driving_or_no_fuel_data():
     no_fuel = {"data": {"id": "car1", "days": 7, "usage": {**USAGE["data"]["usage"],
                "fuelUsedGallons": None, "idleFuelGallons": None, "averageMpg": None}}}
     assert "Fuel used: unknown" in format_usage(no_fuel) and "Fuel economy: unknown" in format_usage(no_fuel)   
+ 
+
+def test_status_says_how_old_a_remembered_value_is():
+    parked = {"data": {**STATUS["data"], "statTimes": {
+        "fuelPercent": "2026-12-05T22:10:00+00:00", "batteryVolts": STATUS["data"]["time"]}}}
+    text = format_status(parked)
+    assert "Fuel: 13.3% (last known, measured 2026-12-05T22:10:00+00:00)" in text
+    assert "Battery: 14.7 V\n" in text      # measured with this reading, so nothing extra to say   

@@ -76,8 +76,8 @@ class InMemoryStore:
     def save(self, vehicle_id: str, readings: list[Reading]):
         self._readings.setdefault(vehicle_id, []).extend(readings)
 
-    def latest(self, vehicle_id: str) -> Reading | None:
-        readings = self._readings.get(vehicle_id)
+    def latest(self, vehicle_id: str, before: datetime.datetime | None = None) -> Reading | None:
+        readings = [r for r in self._readings.get(vehicle_id, []) if before is None or r.ts < before]
         return max(readings, key=lambda r: r.ts) if readings else None
 
     def recent_faults(self, vehicle_id: str, limit: int = 20) -> list[Reading]:

@@ -55,7 +55,7 @@ resource "aws_iam_role_policy_attachment" "ingest_logs" {
 
 data "aws_iam_policy_document" "ingest" {
   statement {
-    actions   = ["dynamodb:PutItem", "dynamodb:BatchWriteItem"] # save readings
+    actions   = ["dynamodb:PutItem", "dynamodb:BatchWriteItem", "dynamodb:Query"] # save readings, look up the one before
     resources = [aws_dynamodb_table.telematics.arn]
   }
   statement {

@@ -57,6 +57,7 @@ def test_every_reading_field_survives_the_round_trip(store):
         fuel_pct=13.3, battery_v=14.7, odometer_mi=53654.8,
         vin="WP0ZZZ99ZTS390000",
         fault_codes=["P0420"], on_battery=True, fuel_rate_gph=0.4,
+        last_known={"fuel_pct": {"value": 14.1, "time": "2026-12-03T12:00:00Z"}},
     )
     # Guard: if a field is added to Reading, it must be added to this sample too.
     assert full.model_fields_set == set(Reading.model_fields)
@@ -253,3 +254,25 @@ def test_all_devices_lists_every_tracker_with_its_car(store):
     store.assign("tracker1", "car1", vin="WP0ZZZ99ZTS390000")
     assert [(d["id"], d["vehicleId"], d["vin"]) for d in store.all_devices()] == [
         ("tracker1", "car1", "WP0ZZZ99ZTS390000"), ("tracker2", None, None)]    
+
+
+def test_last_known_values_survive_while_parked(store, monkeypatch):
+    from app import iot
+    from app.models import VehicleStatus
+    monkeypatch.setattr(iot, "store", store)
+    store.assign("tracker1", "car1")
+
+    def send(minute, **values):
+        iot.handler({"device_id": "tracker1", "ts": f"2026-12-07T12:{minute:02d}:00Z", "lat": 27.95, "lon": -82.46,
+                     "topic_device": "tracker1", **values}, None)
+
+    send(1, fuel_pct=40.0, battery_v=14.2, odometer_mi=53654.8, rpm=700)   # engine on
+    send(2, battery_v=12.6)                                                # only the battery answers
+    send(3)                                                                # engine off
+    send(4)
+    status = VehicleStatus.from_reading("car1", store.latest("car1"))
+    assert (status.fuelPercent, status.batteryVolts, status.odometerMiles) == (40.0, 12.6, 53654.8)
+    assert {name: t.minute for name, t in status.statTimes.items()} == {
+        "fuelPercent": 1, "batteryVolts": 2, "odometerMiles": 1}
+    assert status.time.minute == 4 and status.rpm is None     # location is current, and an old rpm is never repeated
+    assert store.latest("car1").fuel_pct is None              # the reading itself still says what the car really sent

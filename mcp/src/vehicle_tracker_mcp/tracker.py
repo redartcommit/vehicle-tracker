@@ -97,9 +97,9 @@ def format_status(body: dict) -> str:
         f"Location: {d['latitude']}, {d['longitude']} (https://maps.apple.com/?q={d['latitude']},{d['longitude']})\n"
         f"Speed: {show(d['speedMph'], ' mph')}\n"
         f"Engine: {show(d['rpm'], ' rpm')}, coolant {show(coolant_f, ' °F')}\n"
-        f"Fuel: {show(d['fuelPercent'], '%')}\n"
-        f"Battery: {show(d['batteryVolts'], ' V')}\n"
-        f"Odometer: {show(d['odometerMiles'], ' mi')}\n"
+        f"Fuel: {show(d['fuelPercent'], '%')}{as_of(d, 'fuelPercent')}\n"
+        f"Battery: {show(d['batteryVolts'], ' V')}{as_of(d, 'batteryVolts')}\n"
+        f"Odometer: {show(d['odometerMiles'], ' mi')}{as_of(d, 'odometerMiles')}\n"
         f"Fault codes: {faults}"
     )
 
@@ -148,6 +148,12 @@ def format_dashboard_link(body: dict) -> str:
         f"Live dashboard for {d['id']}: {DASHBOARD_URL}/#{details}\n"
         f"The link works until {d['expiresAt']}."
     )
+
+
+def as_of(d: dict, stat: str) -> str:
+    """When a value is older than the reading itself, say when it was measured."""
+    measured = d.get("statTimes", {}).get(stat)
+    return f" (last known, measured {measured})" if measured and measured != d["time"] else ""
 
 
 @mcp.tool()

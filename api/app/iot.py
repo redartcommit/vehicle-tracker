@@ -13,7 +13,8 @@ import logging
 from pydantic import ValidationError
 from .live import publish
 from .main import store
-from .models import Reading
+from .models import REMEMBERED, Reading
+
 
 log = logging.getLogger()
 log.setLevel(logging.INFO)
@@ -39,6 +40,13 @@ def vehicle_for(reading: Reading) -> str | None:
         log.info("tracker %s is now in vehicle %s", reading.device_id, vehicle_id)
     return vehicle_id
 
+def remember(vehicle_id: str, reading: Reading) -> None:
+    """If the car left out fuel, battery or odometer, carry over the last value it gave, with its original time."""
+    reading.last_known = {}
+    missing = [name for name in REMEMBERED if getattr(reading, name) is None]
+    previous = store.latest(vehicle_id, before=reading.ts) if missing else None
+    if previous:
+        reading.last_known = {name: stat for name in missing if (stat := previous.stat(name))}
 
 def handler(event, context):
     # IoT Core already checked the certificate, and the policy only lets a device publish on its own topic.
@@ -57,6 +65,7 @@ def handler(event, context):
     if not vehicle_id:
         log.warning("tracker %s isn't in a vehicle yet and sent no VIN: run scripts/assign.py", device)
         return {"accepted": 0}
+    remember(vehicle_id, reading)
     store.save(vehicle_id, [reading])
     publish(vehicle_id, reading)   # push it to any dashboard watching this car
     return {"accepted": 1}

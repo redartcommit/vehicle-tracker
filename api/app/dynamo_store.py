@@ -139,9 +139,13 @@ class DynamoStore:
                 item["expires_at"] = int(r.ts.timestamp()) + RETENTION_DAYS * 86400  # DynamoDB TTL
                 batch.put_item(Item=item)
 
-    def latest(self, vehicle_id: str) -> Reading | None:
+    def latest(self, vehicle_id: str, before: datetime | None = None) -> Reading | None:
+        """The newest reading, or the newest one before a given time."""
+        key = Key("vehicle_id").eq(vehicle_id)
+        if before:
+            key = key & Key("ts").lt(ts_key(before))
         resp = self._telematics.query(
-            KeyConditionExpression=Key("vehicle_id").eq(vehicle_id),
+            KeyConditionExpression=key,
             ScanIndexForward=False,  # newest first
             Limit=1,
         )
