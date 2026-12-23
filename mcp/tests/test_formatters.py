@@ -1,5 +1,5 @@
 from vehicle_tracker_mcp.tracker import (
-    format_faults, format_location, format_status, format_trip, format_vehicles,
+    format_faults, format_location, format_status, format_trip, format_usage, format_vehicles,
 )
 
 # Shaped exactly like the API's /status response.
@@ -16,6 +16,13 @@ TRIP = {"data": {"id": "car1", "trip": {
     "distanceMiles": 15.0, "drivingMinutes": 30, "averageSpeedMph": 30.0,
     "maxSpeedMph": 62.1, "fuelUsedGallons": 0.5, "averageMpg": 30.0,
 }}}
+
+ # Shaped exactly like the API's /usage response.
+USAGE = {"data": {"id": "car1", "days": 7, "usage": {
+    "trips": 9, "distanceMiles": 212.4, "drivingMinutes": 431, "idleMinutes": 96, "idlePercent": 18,
+    "fuelUsedGallons": 9.84, "idleFuelGallons": 0.81, "averageMpg": 21.6,
+}}}
+
 
 
 def test_status_shows_the_main_readings():
@@ -71,3 +78,19 @@ def test_faults_and_vehicles():
     ]}})
     assert "car1 (VIN W1KAF4GB3NR000000, registered 2026-12-06T20:00:00+00:00)" in text
     assert "old (VIN unknown, registered unknown)" in text
+
+
+def test_usage_summary():
+    text = format_usage(USAGE)
+    assert "last 7 days" in text and "Trips: 9" in text and "212.4 mi" in text
+    assert "Driving time: 7 hr 11 min" in text
+    assert "Idle time: 1 hr 36 min (18% of engine-on time)" in text
+    assert "0.81 gal" in text and "21.6 mpg" in text
+
+
+def test_usage_with_no_driving_or_no_fuel_data():
+    parked = {"data": {"id": "car1", "days": 7, "usage": {**USAGE["data"]["usage"], "trips": 0}}}
+    assert format_usage(parked) == "car1 wasn't driven in the last 7 days."
+    no_fuel = {"data": {"id": "car1", "days": 7, "usage": {**USAGE["data"]["usage"],
+               "fuelUsedGallons": None, "idleFuelGallons": None, "averageMpg": None}}}
+    assert "Fuel used: unknown" in format_usage(no_fuel) and "Fuel economy: unknown" in format_usage(no_fuel)   

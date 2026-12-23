@@ -25,6 +25,7 @@ ERROR_MESSAGES = {
     401: "The tracker API didn't accept this sign-in. Reconnect the connector to sign in again.",
     403: "That vehicle doesn't belong to the signed-in account.",
     404: "Nothing found for that vehicle: no readings yet, or no trips in the last 24 hours.",
+    422: "That request wasn't valid. For usage, ask for between 1 and 90 days.",
 }
 
 
@@ -115,6 +116,30 @@ def format_trip(body: dict) -> str:
         f"Fuel economy: {show(t['averageMpg'], ' mpg')}"
     )
 
+
+def minutes(m: int) -> str:
+    """Minutes as hours and minutes once there's an hour or more."""
+    return f"{m // 60} hr {m % 60} min" if m >= 60 else f"{m} min"
+
+
+def format_usage(body: dict) -> str:
+    """Turn the usage response into readable text."""
+    d, u = body["data"], body["data"]["usage"]
+    if not u["trips"]:
+        return f"{d['id']} wasn't driven in the last {d['days']} days."
+    idle_share = "" if u["idlePercent"] is None else f" ({u['idlePercent']}% of engine-on time)"
+    return (
+        f"Usage for {d['id']}, last {d['days']} days (today included)\n"
+        f"Trips: {u['trips']}\n"
+        f"Distance: {u['distanceMiles']} mi\n"
+        f"Driving time: {minutes(u['drivingMinutes'])}\n"
+        f"Idle time: {minutes(u['idleMinutes'])}{idle_share}\n"
+        f"Fuel used: {show(u['fuelUsedGallons'], ' gal')}\n"
+        f"Fuel burned while idling: {show(u['idleFuelGallons'], ' gal')}\n"
+        f"Fuel economy: {show(u['averageMpg'], ' mpg')}"
+    )
+
+
 def format_dashboard_link(body: dict) -> str:
     """Build the dashboard link. Everything after the # stays in the browser and is never sent to a server."""
     d = body["data"]
@@ -186,3 +211,17 @@ async def get_latest_trip(vehicle_id: str) -> str:
     """
     body = await make_api_request(f"/vehicles/{vehicle_id}/trips/latest")
     return format_trip(body)
+
+
+@mcp.tool()
+async def get_vehicle_usage(vehicle_id: str, days: int = 7) -> str:
+    """Get how much a vehicle was used over the last few days: trips, distance, driving time,
+    idle time (engine running but not moving), fuel used, fuel burned while idling and fuel economy.
+    Use this for questions about a week or a month, like "how much did it idle this week?"
+
+    Args:
+        vehicle_id: The vehicle's ID from list_vehicles, for example "my-car".
+        days: How many days to cover, counting today. 7 by default, 90 at most.
+    """
+    body = await make_api_request(f"/vehicles/{vehicle_id}/usage?days={days}")
+    return format_usage(body)
