@@ -2,11 +2,12 @@
 
 import { $, LINE_ART } from "./util.js";
 
-// ---------- Loading screen: the car spins on a turntable, then faces front and drives off down a road ----------
+// ---------- Loading screen: the car turns in a photo studio, then the picture cuts to a wet city road at night and it drives off ----------
 
 export const Splash = (() => {
   const el = $("splash"),
-    FACE = -Math.PI / 2 + 0.1; // final heading: front toward the camera, a touch off-center
+    blink = $("blink"),
+    FACE = -0.5; // the car's heading on the road: nose toward the camera and off to its right
   const MSGS = ["Starting up", "Contacting the API", "Reading vehicle data", "Syncing location", "Ready"];
   let isReady = false,
     waits = 0,
@@ -17,8 +18,7 @@ export const Splash = (() => {
     lastT = t0,
     g = null,
     done = false,
-    spinFrom = 0,
-    spinTo = 0;
+    onRoad = false;
 
   // Smooth curve through a list of numbers, t from 0 to 1
   function curve(v, t) {
@@ -79,6 +79,73 @@ export const Splash = (() => {
     return new T.CanvasTexture(cv);
   }
 
+  // A soft glow. A little noise is mixed in so its dark edge fades out without visible rings.
+  function softGlow(T) {
+    const cv = document.createElement("canvas");
+    cv.width = cv.height = 256;
+    const c = cv.getContext("2d"),
+      img = c.createImageData(256, 256);
+    for (let y = 0; y < 256; y++)
+      for (let x = 0; x < 256; x++) {
+        const d = Math.hypot(x - 127.5, y - 127.5) / 127.5,
+          v = d >= 1 ? 0 : Math.pow(1 - d, 2.6) * 255 + (Math.random() - 0.5) * 2.2,
+          i = (y * 256 + x) * 4;
+        img.data[i] = img.data[i + 1] = img.data[i + 2] = Math.max(0, Math.min(255, v));
+        img.data[i + 3] = 255;
+      }
+    c.putImageData(img, 0, 0);
+    return new T.CanvasTexture(cv);
+  }
+
+  // A city skyline at night, painted once onto a wide strip: three rows of buildings, nearer ones darker, with some windows lit.
+  function skyline(T) {
+    const W = 4096,
+      H = 640,
+      cv = document.createElement("canvas");
+    cv.width = W;
+    cv.height = H;
+    const c = cv.getContext("2d"),
+      sky = c.createLinearGradient(0, 0, 0, H);
+    let seed = 11;
+    const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647; // the same city every time
+    [
+      [0, "#04060b"],
+      [0.5, "#0a1120"],
+      [0.8, "#1c2742"],
+      [1, "#3a3a52"],
+    ].forEach(([at, color]) => sky.addColorStop(at, color));
+    c.fillStyle = sky;
+    c.fillRect(0, 0, W, H);
+    // each row: wall color, shortest and tallest building, and the share of windows lit
+    for (const [wall, low, high, lit] of [
+      ["#111a2c", 60, 170, 0.14],
+      ["#0a101d", 40, 130, 0.26],
+      ["#05080f", 24, 90, 0.36],
+    ]) {
+      for (let x = -20; x < W;) {
+        const wide = 22 + rnd() * 46,
+          tall = low + rnd() * rnd() * (high - low) * 1.5,
+          top = H - tall;
+        c.fillStyle = wall;
+        c.fillRect(x, top, wide, tall);
+        if (rnd() < 0.18) c.fillRect(x + wide * 0.4, top - 16, 2, 16); // a roof mast
+        const warm = rnd() < 0.7; // most buildings have warm light, some cool office light
+        for (let wy = top + 5; wy < H - 4; wy += 6)
+          for (let wx = x + 3; wx < x + wide - 4; wx += 5)
+            if (rnd() < lit) {
+              c.fillStyle = warm ? (rnd() < 0.8 ? "#ffd596" : "#ffb04a") : "#bcd3ff";
+              c.globalAlpha = 0.35 + rnd() * 0.65;
+              c.fillRect(wx, wy, 2, 2.5);
+              c.globalAlpha = 1;
+            }
+        x += wide + (rnd() < 0.3 ? rnd() * 26 : 1);
+      }
+    }
+    const texture = new T.CanvasTexture(cv);
+    texture.encoding = T.sRGBEncoding;
+    return texture;
+  }
+
   function build() {
     const T = window.THREE;
     if (!T) return null;
@@ -89,39 +156,60 @@ export const Splash = (() => {
     renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
     renderer.outputEncoding = T.sRGBEncoding;
     renderer.toneMapping = T.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 0.8;
     const scene = new T.Scene();
-    scene.fog = new T.Fog(col(0x292521), 12, 44);
-    const camera = new T.PerspectiveCamera(46, 1, 0.1, 200);
+    const STUDIO_BG = 0x0d0c0b,
+      ROAD_BG = 0x0a0e17;
+    scene.background = col(STUDIO_BG);
+    scene.fog = new T.Fog(col(STUDIO_BG), 16, 46);
+    const camera = new T.PerspectiveCamera(30, 1, 0.1, 400);
 
-    // Studio reflections: a dark room with a bright horizon and three light panels
-    const cv = document.createElement("canvas");
-    cv.width = 512;
-    cv.height = 256;
-    const c = cv.getContext("2d");
-    const gr = c.createLinearGradient(0, 0, 0, 256);
-    [
-      [0, "#6b655c"],
-      [0.4, "#26221e"],
-      [0.5, "#fff6e0"],
-      [0.58, "#141210"],
-      [1, "#050505"],
-    ].forEach((q) => gr.addColorStop(q[0], q[1]));
-    c.fillStyle = gr;
-    c.fillRect(0, 0, 512, 256);
-    c.fillStyle = "#fffdf6";
-    [
-      [30, 40, 130, 34],
-      [220, 26, 110, 30],
-      [370, 46, 110, 32],
-    ].forEach((q) => c.fillRect(q[0], q[1], q[2], q[3]));
-    const envTex = new T.CanvasTexture(cv);
-    envTex.mapping = T.EquirectangularReflectionMapping;
-    envTex.encoding = T.sRGBEncoding;
-    const pm = new T.PMREMGenerator(renderer);
-    scene.environment = pm.fromEquirectangular(envTex).texture;
+    // What the paint reflects. While loading: a photo studio made of light panels, built here in code.
+    const pm = new T.PMREMGenerator(renderer),
+      room = new T.Scene();
+    room.background = col(0x050505);
+    const lightPanel = (w, h, x, y, z, rx, ry, hex, power) => {
+      const m = new T.Mesh(
+        new T.PlaneGeometry(w, h),
+        new T.MeshBasicMaterial({ color: col(hex).multiplyScalar(power), side: T.DoubleSide }),
+      );
+      m.position.set(x, y, z);
+      m.rotation.set(rx, ry, 0);
+      room.add(m);
+    };
+    lightPanel(14, 5, 0, 9, 0, Math.PI / 2, 0, 0xffffff, 0.15); // overhead softbox
+    lightPanel(18, 1.2, 0, 3.2, -11, 0, 0, 0xfff1dc, 0.8); // long strip behind
+    lightPanel(18, 1.0, 0, 2.2, 11, 0, 0, 0xffffff, 0.2); // long strip in front
+    lightPanel(1.4, 7, -12, 4, 0, 0, Math.PI / 2, 0xfeae0f, 1.75); // amber side
+    lightPanel(1.4, 7, 12, 4, 0, 0, Math.PI / 2, 0xcfe0ff, 0.6); // cool side
+    const studioEnv = pm.fromScene(room, 0.03).texture;
+    scene.environment = studioEnv;
+    // On the road and on the vehicle page: night. A dark sky with a low band of city light all round and a faint glow overhead.
+    const night = new T.Scene();
+    night.background = col(0x04060b);
+    const cityLight = new T.MeshBasicMaterial({ color: col(0x9db4e6).multiplyScalar(0.9), side: T.DoubleSide });
+    for (const [x, z, turn] of [
+      [0, -14, 0],
+      [0, 14, 0],
+      [-14, 0, Math.PI / 2],
+      [14, 0, Math.PI / 2],
+    ]) {
+      const band = new T.Mesh(new T.PlaneGeometry(28, 1.6), cityLight);
+      band.position.set(x, 1.2, z);
+      band.rotation.y = turn;
+      night.add(band);
+    }
+    const overhead = new T.Mesh(
+      new T.PlaneGeometry(20, 20),
+      new T.MeshBasicMaterial({ color: col(0x8fa8d8).multiplyScalar(0.12), side: T.DoubleSide }),
+    );
+    overhead.rotation.x = Math.PI / 2;
+    overhead.position.y = 10;
+    night.add(overhead);
+    const nightEnv = pm.fromScene(night, 0.03).texture;
     pm.dispose();
-    scene.add(new T.AmbientLight(0xffffff, 0.3));
-    const key = new T.DirectionalLight(0xfff4e0, 1.6);
+    scene.add(new T.AmbientLight(0xffffff, 0.12));
+    const key = new T.DirectionalLight(0xfff4e0, 0.45);
     key.position.set(4, 7, 6);
     scene.add(key);
     const rim = new T.PointLight(col(0xfeae0f), 1.6, 26);
@@ -149,7 +237,8 @@ export const Splash = (() => {
     const edge = new T.LineBasicMaterial({ color: col(0xfeae0f), toneMapped: false });
     const car = new T.Group(),
       stock = new T.Group();
-    car.add(stock); // stock = the built-in car
+    car.add(stock); // stock = the car drawn in code: the fallback, and the small car on loading pages
+    stock.visible = false;
 
     // Body: cross-sections from the tail (x = -2.3) to the nose (x = 2.3), smoothed into many thin slices.
     // Over each axle the lower side lifts into a wheel arch.
@@ -322,20 +411,112 @@ export const Splash = (() => {
       table.add(o);
       return o;
     };
-    flatOn(new T.CircleGeometry(2.9, 72), discMat, 0.001);
-    flatOn(new T.RingGeometry(2.87, 2.93, 96), tableMat, 0.002);
-    for (let i = 0; i < 36; i++) {
-      const tick = flatOn(new T.PlaneGeometry(i % 3 ? 0.1 : 0.22, 0.02), discMat.clone(), 0.002);
-      tick.material.opacity = 0.5;
-      const a = (i * Math.PI) / 18;
-      tick.position.set(Math.cos(a) * 3.14, 0.002, Math.sin(a) * 3.14);
+    flatOn(new T.RingGeometry(3.55, 3.6, 160), tableMat, 0.002);
+    flatOn(new T.RingGeometry(3.9, 3.915, 160), discMat, 0.002);
+    table.userData.ticks = [];
+    for (let i = 0; i < 72; i++) {
+      const tick = flatOn(new T.PlaneGeometry(i % 6 ? 0.14 : 0.34, 0.022), discMat.clone(), 0.002);
+      const a = (i * Math.PI) / 36;
+      tick.position.set(Math.cos(a) * 4.2, 0.002, Math.sin(a) * 4.2);
       tick.rotation.z = -a;
-      table.userData.ticks = (table.userData.ticks || []).concat(tick.material);
+      tick.material.userData.to = i % 6 ? 0.4 : 0.9; // every sixth tick is a bright one
+      table.userData.ticks.push(tick.material);
     }
 
-    // Road, hidden until loading finishes. It runs along the car's final heading.
+    // The floor: a mirror under a dark sheet, so reflections stay soft and never as bright as the real thing.
+    // The studio and the wet road both stand on it.
+    let wetFloor = null;
+    if (T.Reflector) {
+      wetFloor = new T.Reflector(new T.PlaneGeometry(400, 400), {
+        textureWidth: 1024,
+        textureHeight: 1024,
+        color: 0x8a8884,
+        clipBias: 0.003,
+      });
+      wetFloor.rotation.x = -Math.PI / 2;
+      wetFloor.position.y = -0.004;
+      scene.add(wetFloor);
+    }
+    const sheetMat = flatMat(STUDIO_BG, { transparent: true, opacity: wetFloor ? 0.8 : 1, depthWrite: false });
+    const sheet = new T.Mesh(new T.PlaneGeometry(400, 400), sheetMat);
+    sheet.rotation.x = -Math.PI / 2;
+    sheet.position.y = -0.002;
+    sheet.renderOrder = -3;
+    scene.add(sheet);
+
+    const glowTex = softGlow(T);
+    const sprite = (parent, hex, x, y, z, w, h, opacity) => {
+      const m = new T.Sprite(
+        new T.SpriteMaterial({
+          map: glowTex,
+          color: col(hex),
+          transparent: true,
+          opacity,
+          blending: T.AdditiveBlending,
+          fog: false,
+          depthWrite: false,
+          toneMapped: false,
+        }),
+      );
+      m.position.set(x, y, z);
+      m.scale.set(w, h, 1);
+      parent.add(m);
+      return m;
+    };
+    // The studio: a line of light along the back wall, haze above it, and a pool of light on the floor
+    const studio = new T.Group();
+    scene.add(studio);
+    const ledBar = new T.Mesh(new T.BoxGeometry(26, 0.07, 0.07), flatMat(0xfeae0f));
+    ledBar.position.set(0, 0.45, -17);
+    studio.add(ledBar);
+    sprite(studio, 0xfeae0f, 0, 0.45, -17, 34, 1.6, 0.32);
+    sprite(studio, 0x8a7a66, 0, 3.2, -16, 30, 30, 0.16);
+    // The city behind the road: the skyline on a wide wall far away, soft points of light in front of it, and traffic passing
+    const city = new T.Group();
+    city.visible = false;
+    scene.add(city);
+    const wall = new T.Mesh(
+      new T.PlaneGeometry(660, 103),
+      new T.MeshBasicMaterial({ map: skyline(T), fog: false, toneMapped: false, depthWrite: false }),
+    );
+    wall.position.set(0, 51.2, -185);
+    wall.renderOrder = -8;
+    city.add(wall);
+    let seed = 7;
+    const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647; // the same "random" lights every time
+    for (let i = 0; i < 110; i++) {
+      const a = rnd(),
+        size = 0.7 + rnd() * 1.3;
+      sprite(
+        city,
+        [0xffb44a, 0xffe2b0, 0xff7a3a, 0x9fc0ff][i % 4],
+        -170 + rnd() * 340,
+        0.5 + a * a * 7,
+        -120 - rnd() * 60,
+        size,
+        size,
+        0.75,
+      );
+    }
+    const trails = [
+      [-34, 26, 0xff3a22, 9],
+      [9, 34, 0xff3a22, 13],
+      [38, 18, 0xfff0d0, -16],
+      [-12, 14, 0xfff0d0, -11],
+    ].map(([x, len, hex, speed]) => Object.assign(sprite(city, hex, x, 0.7, -9, len, 0.22, 0.9), { userData: { speed } }));
+    // Headlight glow for the built-in car, switched on when it reaches the road
+    const beams = new T.Group();
+    beams.visible = false;
+    car.add(beams);
+    for (const z of [0.36, -0.36]) {
+      sprite(beams, 0xfff3d6, 2.37, 0.6, z, 0.8, 0.8, 0.85);
+      sprite(beams, 0xfff3d6, 2.37, 0.6, z, 2.6, 2.6, 0.18);
+    }
+
+    // Road, hidden until loading finishes. It runs along the car's heading.
     const road = new T.Group();
     road.rotation.y = FACE;
+    road.visible = false;
     scene.add(road);
     const fade = [],
       moving = [];
@@ -352,11 +533,19 @@ export const Splash = (() => {
       road.add(o);
       return o;
     };
-    strip(240, 10.4, mat(0x161412, 1), 0, 0, 0, 0);
-    strip(240, 0.11, mat(0xfeae0f, 1), 0, 0.002, -5.0, 1);
-    strip(240, 0.11, mat(0xf5f4f1, 0.9), 0, 0.002, 5.0, 1); // yellow on the driver's left, white on the right
+    // Plain asphalt, used only on the vehicle page. On the loading screen the wet floor shows through instead.
+    const asphalt = flatMat(0x161412, { transparent: true, opacity: 0, depthWrite: false });
+    strip(240, 10.4, asphalt, 0, 0, 0, 0);
+    const sided = []; // things on one side of the road: its edge lines, lane marks and street lights
+    sided.push(strip(240, 0.11, mat(0xfeae0f, 1), 0, 0.002, -5.0, 1));
+    sided.push(strip(240, 0.11, mat(0xf5f4f1, 0.9), 0, 0.002, 5.0, 1)); // yellow on the driver's left, white on the right
     const dashMat = mat(0xf5f4f1, 0.85);
-    for (let i = 0; i < 30; i++) for (const z of [1.75, -1.75]) moving.push(strip(1.7, 0.1, dashMat, -60 + i * 4, 0.003, z, 1));
+    for (let i = 0; i < 30; i++)
+      for (const z of [1.75, -1.75]) {
+        const dash = strip(1.7, 0.1, dashMat, -60 + i * 4, 0.003, z, 1);
+        moving.push(dash);
+        sided.push(dash);
+      }
     const postMat = mat(0x403d37, 1),
       lampMat = mat(0xffc24a, 1),
       posts = [];
@@ -376,6 +565,7 @@ export const Splash = (() => {
         road.add(post);
         moving.push(post);
         posts.push(post);
+        sided.push(post);
       }
     const glow = new T.Sprite(
       new T.SpriteMaterial({
@@ -397,7 +587,7 @@ export const Splash = (() => {
 
     let cw = 0,
       ch = 0,
-      fit = 12;
+      fit = 13.2;
     const size = () => {
       const w = canvas.clientWidth,
         h = canvas.clientHeight;
@@ -407,29 +597,34 @@ export const Splash = (() => {
       renderer.setSize(w, h, false);
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
-      fit = Math.max(9, 2.7 / (Math.tan((camera.fov * Math.PI) / 360) * camera.aspect));
-    }; // far enough back to fit the car side-on
-    const view = (k) => {
+      fit = Math.max(13.2, 3.3 / (Math.tan((camera.fov * Math.PI) / 360) * camera.aspect)); // far enough back to fit the car on a tall phone screen
+    };
+    // Where the camera stands. In the studio it looks down a little at the turntable; on the road it sits lower.
+    // k runs 0 to 1 through each scene, and the camera drifts in as it does.
+    const view = (road, k) => {
       size();
-      const d = fit + (8.7 - fit) * k,
-        h = 2.7 + (1.35 - 2.7) * k,
-        look = 0.3 + (0.95 - 0.3) * k;
-      camera.position.set(0, h, d);
-      camera.lookAt(0, look, 0);
-      scene.fog.near = d + 4;
-      scene.fog.far = d + 46;
+      const d = fit * (road ? 1 - 0.12 * k : 1.03 - 0.03 * k);
+      if (road) camera.position.set(0.09 * d, 0.104 * d - 0.02 * d * k, d);
+      else camera.position.set(0.03 * d, 0.13 * d, d);
+      camera.lookAt(0, road ? 0.6 : 0.55, 0);
+      scene.fog.near = d + 3;
+      scene.fog.far = d + (road ? 140 : 34);
     };
     const tableFade = (k) => {
       tableMat.opacity = k;
-      discMat.opacity = 0.05 * k;
-      table.userData.ticks.forEach((m) => (m.opacity = 0.5 * k));
+      discMat.opacity = 0.45 * k;
+      table.userData.ticks.forEach((m) => (m.opacity = m.userData.to * k));
     };
-    view(0);
-    // Swap in a downloaded model: lay it along the car's length, point its nose forward, and size it like the stock car
-    let custom = null,
-      full = null,
+    tableFade(1);
+    view(false, 0);
+    // Two bodies can stand on the turntable: your own car's model and the built-in car drawn in code (stock).
+    // One is shown at a time, and the change from one to the other is animated while the loading screen is up.
+    let shown = null,
+      leaving = null,
       morphAt = 0;
-    function setModel(root, body, animate) {
+    stock.userData.full = { scale: 1, at: new T.Vector3() };
+    // Get a downloaded model ready: stand it up, lay it along the car's length, point its nose forward, and size it like the stock car
+    function prepare(root, body) {
       // holder: size and place.  turn: point the nose forward.  stand: stand the car up.
       const holder = new T.Group(),
         turn = new T.Group(),
@@ -446,7 +641,7 @@ export const Splash = (() => {
       const X = new T.Vector3(1, 0, 0),
         Z = new T.Vector3(0, 0, 1);
       let m = measure();
-      if (!isFinite(m.size.x) || m.size.x + m.size.y + m.size.z <= 0) return;
+      if (!isFinite(m.size.x) || m.size.x + m.size.y + m.size.z <= 0) return null;
 
       // 1. Stand it up. A car is lower than it is long or wide, so its shortest side must point up.
       //    Some creators save models with a different "up", so they load lying on their side.
@@ -519,35 +714,89 @@ export const Splash = (() => {
       const k = 4.6 / m.size.x;
       holder.scale.setScalar(k);
       holder.position.set(-m.mid.x * k, -m.box.min.y * k, -m.mid.z * k);
-      if (custom) car.remove(custom);
-      custom = holder;
-      car.add(holder);
-      full = { scale: k, at: holder.position.clone() };
+      holder.userData.full = { scale: k, at: holder.position.clone() };
+      holder.visible = false;
+      return holder;
+    }
+    // A body at a fraction of its full size, growing out of (or shrinking into) the middle of the turntable
+    const place = (o, grown) => {
+      o.scale.setScalar(o.userData.full.scale * Math.max(0.001, grown));
+      o.position.copy(o.userData.full.at).multiplyScalar(grown);
+    };
+    const putAway = (o) => {
+      o.visible = false;
+      place(o, 1);
+      if (o !== stock) car.remove(o); // an old model of your car isn't needed again
+    };
+    const settle = () => {
+      if (leaving) putAway(leaving);
+      leaving = null;
+      morphAt = 0;
+      if (shown) place(shown, 1);
+    };
+    function show(next, animate) {
+      if (next === shown) return;
+      settle(); // finish any change still under way
+      if (!next.parent) car.add(next);
+      next.visible = true;
+      leaving = shown;
+      shown = next;
+      beams.visible = road.visible && !asphalt.opacity && shown === stock;
       if (animate) {
         morphAt = performance.now();
         morph(morphAt);
-      } else {
-        morphAt = 0;
-        stock.visible = false;
-        stock.scale.setScalar(1);
-      }
+      } else settle();
     }
-    // Turning the built-in car into the real model: over most of a second the built-in car shrinks away as the model grows out of it.
+    // The change itself: over most of a second the old body shrinks away as the new one grows out of it.
     const MORPH_MS = 900;
     function morph(now) {
-      if (!morphAt || !custom) return 0;
+      if (!morphAt) return 0;
       const k = Math.min(1, (now - morphAt) / MORPH_MS),
         grown = 1 - Math.pow(1 - k, 3);
-      custom.scale.setScalar(full.scale * Math.max(0.001, grown));
-      custom.position.copy(full.at).multiplyScalar(grown);
-      stock.scale.setScalar(Math.max(0.001, 1 - grown));
+      place(shown, grown);
+      if (leaving) place(leaving, 1 - grown);
       if (k === 1) {
-        stock.visible = false;
-        stock.scale.setScalar(1);
-        morphAt = 0;
+        settle();
         return 0;
       }
       return Math.sin(k * Math.PI); // 0 at both ends, 1 in the middle: how much extra spin to add
+    }
+    function setModel(root, body, animate) {
+      const next = prepare(root, body);
+      if (!next) return;
+      show(next, animate);
+    }
+    const clearModel = () => {
+      show(stock, false);
+    }; // back to the built-in car
+
+    show(stock, false); // the built-in car is there from the first frame; your own car's model grows out of it when it arrives
+    // Turn the wheels for a distance driven, in meters
+    const spin = (meters) => wheels.forEach((w) => (w.rotation.z -= meters / 0.34));
+    // Leave the studio for the road: other lighting, other floor, the turntable gone
+    function toRoad(heading) {
+      studio.visible = table.visible = false;
+      road.visible = city.visible = true;
+      road.rotation.y = car.rotation.y = heading;
+      sided.forEach((o) => (o.visible = o.position.z * Math.cos(heading) < 0)); // only the far side of the road: nothing crosses in front of the car
+      fade.forEach(([m, to]) => (m.opacity = to));
+      scene.environment = nightEnv;
+      scene.background.copy(col(ROAD_BG));
+      scene.fog.color.copy(col(ROAD_BG));
+      sheetMat.color.copy(col(ROAD_BG));
+      if (wetFloor) sheetMat.opacity = 0.5; // a wet road reflects more than a studio floor
+      beams.visible = shown === stock;
+    }
+    // Onto the vehicle page: plain asphalt, no mirror, no backdrop, and the page's own color showing through behind
+    function toPage() {
+      studio.visible = table.visible = city.visible = sheet.visible = beams.visible = false;
+      if (wetFloor) wetFloor.visible = false;
+      road.visible = true;
+      sided.forEach((o) => (o.visible = true));
+      asphalt.opacity = 1;
+      fade.forEach(([m, to]) => (m.opacity = to));
+      scene.environment = studioEnv; // neutral light again, so the car's own color shows on the page
+      scene.background = null;
     }
     // A small copy of the built-in car, turning on the spot, for pages that are waiting on data. It's drawn by this same renderer into a
     // little off-screen picture and copied to the page, so it costs no second 3D context and nothing to download.
@@ -563,8 +812,10 @@ export const Splash = (() => {
       copy.visible = true;
       copy.scale.setScalar(1);
       turn.add(copy);
-      small.add(turn, new T.AmbientLight(0xffffff, 0.5), key.clone(), rim.clone());
-      small.environment = scene.environment;
+      const sun = new T.DirectionalLight(0xfff4e0, 1.6);
+      sun.position.set(4, 7, 6);
+      small.add(turn, new T.AmbientLight(0xffffff, 0.5), sun, rim.clone());
+      small.environment = studioEnv;
       eye.position.set(0, 2.0, 7.6);
       eye.lookAt(0, 0.68, 0);
       const raw = new Uint8Array(W * H * 4),
@@ -594,27 +845,20 @@ export const Splash = (() => {
         target.dispose();
       };
     }
-    const clearModel = () => {
-      if (custom) car.remove(custom);
-      custom = null;
-      morphAt = 0;
-      stock.visible = true;
-      stock.scale.setScalar(1);
-    }; // back to the built-in car
     return {
       renderer,
       scene,
       camera,
       car,
-      wheels,
       moving,
-      fade,
-      tableFade,
+      trails,
       view,
       setModel,
       clearModel,
       morph,
-      table,
+      spin,
+      toRoad,
+      toPage,
       road,
       glow,
       posts,
@@ -639,62 +883,66 @@ export const Splash = (() => {
   const face = () => FACE + (flipped ? Math.PI : 0);
   function turnScene(on) {
     if (!g) return;
-    if (!done && phase !== "load") {
-      flipNext = !!on;
+    if (!done) {
+      flipNext = !!on; // takes effect when the picture cuts to the road, or when the car lands on the page
       return;
-    } // mid-takeoff: wait until the car has landed on the page
+    }
     flipped = !!on;
-    g.road.rotation.y = face();
-    if (hero) g.car.rotation.y = face();
+    g.road.rotation.y = g.car.rotation.y = face();
   }
   function to(next) {
     phase = next;
     phaseT = performance.now();
   }
   const ease = (k) => (k < 0.5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2);
+  // The cut from the studio to the road happens behind a quick dip to black
+  function leaveStudio() {
+    if (onRoad) return;
+    onRoad = true;
+    if (flipNext !== null) {
+      flipped = flipNext;
+      flipNext = null;
+    }
+    if (g) g.toRoad(face());
+  }
   function frame(now) {
     if (done) return;
     const dt = Math.min(0.05, (now - lastT) / 1000),
       k = (ms) => Math.min(1, (now - phaseT) / ms);
     lastT = now;
     let speed = 0,
-      cam = 0; // road speed under the car, and how far the camera has moved in
-    const changing = g ? g.morph(now) : 0; // the built-in car is turning into the real model (finishes in any phase)
+      cam = 0; // road speed under the car, and how far the camera has drifted in
+    const changing = g ? g.morph(now) : 0; // one car is turning into another (finishes in any phase)
     if (phase === "load") {
       const p = Math.min(0.9, ((now - t0) / 2800) * 0.9);
       $("lbar").style.width = p * 100 + "%";
       $("lpct").textContent = Math.round(p * 100) + "%";
       $("lmsg").textContent = noteText || MSGS[Math.min(3, Math.floor(p * 4.4))];
-      if (g) g.car.rotation.y += dt * (0.95 + 9 * changing); // it spins up through the change
-      // Leave when the first reading is in and the car's model is built and in place. Don't wait forever: 7 s with no model coming, 45 s for a download.
-      if ((isReady && !waits && !changing && now - t0 > 2800) || now - t0 > (waits ? 45000 : 7000)) {
+      cam = Math.min(1, (now - t0) / 6000);
+      if (g) {
+        g.car.rotation.y += dt * (0.55 + 9 * changing); // it spins up through a change of car
+      }
+      // Leave when the first reading is in and the car is built and in place. Don't wait forever: 7 s with no model coming, 45 s for a download.
+      const carReady = !changing;
+      if ((isReady && !waits && carReady && now - t0 > 2800) || now - t0 > (waits ? 45000 : 7000)) {
         $("lbar").style.width = "100%";
         $("lpct").textContent = "100%";
         $("lmsg").textContent = MSGS[4];
-        if (g) {
-          const f = face();
-          spinFrom = g.car.rotation.y;
-          spinTo = f + Math.ceil((spinFrom - f) / (2 * Math.PI)) * 2 * Math.PI;
-          if (spinTo - spinFrom < 1.5) spinTo += 2 * Math.PI;
-        }
         el.classList.add("drive");
-        to("turn");
+        to("cut");
       }
-    } else if (phase === "turn") {
-      // swing round to face front while the road fades in
-      const e = ease(k(1500));
-      cam = e;
-      if (g) {
-        g.car.rotation.y = spinFrom + (spinTo - spinFrom) * e;
-        g.fade.forEach(([m, o]) => (m.opacity = o * e));
-        g.tableFade(1 - e);
-      }
-      speed = 5 * e;
-      if (k(1500) === 1) to("drive");
+    } else if (phase === "cut") {
+      // dip to black, swap the studio for the road at the darkest moment, and come back up already rolling
+      const e = k(560);
+      blink.style.opacity = e < 0.5 ? e * 2 : 2 - e * 2;
+      if (e >= 0.5) leaveStudio();
+      cam = onRoad ? 0 : 1;
+      speed = onRoad ? 6 : 0;
+      if (e === 1) to("drive");
     } else if (phase === "drive") {
-      // pick up speed
-      cam = 1;
-      speed = 5 + 17 * k(1900);
+      // pick up speed as the camera closes in
+      cam = ease(k(1900));
+      speed = 6 + 16 * k(1900);
       if (g) g.car.position.y = Math.sin(now / 60) * 0.004;
       if (k(1900) === 1) {
         el.classList.add("gone");
@@ -716,22 +964,24 @@ export const Splash = (() => {
       }
     }
     if (g) {
-      g.view(cam);
-      g.wheels.forEach((w) => (w.rotation.z -= (speed * dt) / 0.34));
+      g.view(onRoad, cam);
+      g.spin(speed * dt);
       g.moving.forEach((o) => {
         o.position.x -= speed * dt;
         if (o.position.x < -60) o.position.x += 120;
       });
+      if (onRoad) g.trails.forEach((trail) => (trail.position.x += trail.userData.speed * dt)); // distant traffic drifts by
       g.renderer.render(g.scene, g.camera);
     }
     requestAnimationFrame(frame);
   }
   requestAnimationFrame(frame);
   el.onclick = () => {
-    if (phase !== "exit") {
-      el.classList.add("drive", "gone");
-      to("exit");
-    }
+    if (phase === "exit") return;
+    el.classList.add("drive", "gone");
+    blink.style.opacity = 0;
+    leaveStudio();
+    to("exit");
   }; // tap to skip
 
   // ---------- After loading: the same 3D car moves onto the vehicle page ----------
@@ -783,7 +1033,7 @@ export const Splash = (() => {
       spin *= 0.93;
     } // keeps turning a moment after you let go
     if (roadSpeed) {
-      g.wheels.forEach((wheel) => (wheel.rotation.z -= (roadSpeed * dt) / 0.34));
+      g.spin(roadSpeed * dt);
       g.moving.forEach((o) => {
         o.position.x -= roadSpeed * dt;
         if (o.position.x < -60) o.position.x += 120;
@@ -817,12 +1067,11 @@ export const Splash = (() => {
       flipped = flipNext;
       flipNext = null;
     }
+    g.toPage();
     g.car.position.set(0, 0, 0);
     g.car.rotation.y = g.road.rotation.y = face();
     rig.rotation.y = HERO_HEADING - FACE;
-    g.table.visible = false;
-    g.posts.forEach((post) => (post.visible = false)); // no turntable or street lights here
-    g.fade.forEach(([m, to]) => (m.opacity = to));
+    g.posts.forEach((post) => (post.visible = false)); // no street lights here
     g.scene.fog.color.set(0x1c1917).convertSRGBToLinear(); // far road fades into the page's own color
     measureCar();
     box.textContent = "";
@@ -850,6 +1099,7 @@ export const Splash = (() => {
   }
 
   return {
+    flat: !g, // no 3D in this browser: the page draws the outline car instead
     paint, // draw the car again, e.g. after its page comes back on screen
     mini(cv) {
       // the small turning car for a page that's loading; returns a function that stops it

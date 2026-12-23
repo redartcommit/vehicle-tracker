@@ -11,11 +11,11 @@ import { openSheet, openSetup } from "./shell.js";
 import { CarModel } from "./models.js";
 import { Splash } from "./car3d.js";
 
-// ---------- The outline car: shown on the vehicle page when the 3D car can't be drawn ----------
+// ---------- The top of the vehicle page: a stage kept clear for the 3D car, or the outline car where 3D can't be drawn ----------
 
 export function showCar() {
-  const box = $("car");
-  if (!box.classList.contains("three")) box.innerHTML = LINE_ART;
+  if (Splash.flat) $("car").innerHTML = LINE_ART;
+  else $("hero").classList.add("has3d");
 }
 
 // The four readings on the vehicle page. "Customize" changes which four.

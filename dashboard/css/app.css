@@ -165,7 +165,11 @@
 
   /* Loading screen */
   #splash { position: absolute; inset: 0; z-index: 20; overflow: hidden; display: flex; flex-direction: column; align-items: center;
-    background: linear-gradient(#171513, #2b2723 45%, #1c1917 64%); transition: opacity .7s ease, transform .7s ease; }
+    background: #0d0c0b; transition: opacity .7s ease, transform .7s ease; }
+  /* Darker toward the corners, like a camera lens */
+  #splash::after { content: ""; position: absolute; inset: 0; pointer-events: none; background: radial-gradient(120% 90% at 50% 55%, transparent 55%, rgba(0,0,0,.55) 100%); }
+  /* The dip to black that hides the cut from the studio to the road */
+  .blink { position: absolute; inset: 0; background: #000; opacity: 0; pointer-events: none; }
   #splash.gone { opacity: 0; transform: scale(1.08); pointer-events: none; }
   .stage { position: absolute; inset: 0; }
   .stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
@@ -173,12 +177,12 @@
   @keyframes flatspin { to { transform: translateY(-50%) rotateY(360deg); } }
   .brand, .load { position: relative; z-index: 1; }
   .brand { margin-top: 12%; text-align: center; }
-  .brand b { display: block; font-size: 58px; line-height: .95; font-stretch: 125%; font-weight: 900; text-transform: uppercase; color: var(--text); }
+  .brand b { display: block; font-size: 58px; line-height: .95; font-stretch: 125%; font-weight: 900; text-transform: uppercase; color: var(--text); text-shadow: 0 2px 30px rgba(0,0,0,.6); }
   .brand span { display: inline-block; margin-top: 12px; padding: 4px 10px 4px 12px; background: var(--sig); color: var(--ink); font-family: var(--mono); font-size: 12px; font-weight: 700; letter-spacing: .42em; text-transform: uppercase; }
   .load { width: 70%; margin-top: auto; margin-bottom: 12%; transition: opacity .4s; }
   #splash.drive .load { opacity: 0; }
-  .lbar { height: 6px; border-radius: 1px; background: var(--line); overflow: hidden; }
-  .lbar i { display: block; height: 100%; width: 0; background: var(--sig); }
+  .lbar { height: 2px; background: rgba(255,255,255,.14); }
+  .lbar i { display: block; height: 4px; margin-top: -1px; width: 0; background: var(--sig); box-shadow: 0 0 14px rgba(254,174,15,.9); transform: translateY(-1px); }
   .load p { display: flex; justify-content: space-between; margin: 10px 0 0; color: var(--dim); font-family: var(--mono); font-size: 11px; letter-spacing: .09em; text-transform: uppercase; }
   .load p .num { color: var(--text); flex: none; margin-left: 10px; }
   .load p #lmsg { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

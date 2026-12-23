@@ -131,7 +131,19 @@ Nothing is stored for alerts: they describe the latest reading, so they clear by
 
 Warm charcoal, off-white and one hi-vis yellow (`#feae0f`) kept for the live data, with wide uppercase
 headings and small monospace labels. The fonts are Archivo and JetBrains Mono, both open fonts, in `fonts/`.
-The built-in 3D car is drawn in code with three.js (loaded from cdnjs and jsDelivr). The map uses Leaflet and OpenStreetMap tiles.
+The 3D scenes are drawn with three.js (loaded from cdnjs and jsDelivr). The map uses Leaflet and OpenStreetMap tiles.
+
+## Loading screen
+
+While the page loads, the car turns on a turntable in a dark photo studio: light panels reflect in the paint and the floor is a
+soft mirror. When the first reading is in, the picture dips to black and cuts to a wet city road at night, with a skyline of lit
+windows behind it, and the car drives off onto the vehicle page. Tap the screen to skip it.
+
+Everything in both scenes is drawn in code, the skyline included, so the loading screen downloads no pictures or models of its own.
+
+Which car you see: your own car's model when this browser already has it (see the next section). Otherwise the built-in car,
+which is drawn in code, and your own model takes its place when it arrives. The built-in car is also the small car shown while
+the Admin page loads.
 
 ## 3D model of the actual car
 
@@ -146,5 +158,5 @@ Under the map, "Try another model" moves to the next best match and "Flip the ca
 the car and its road turn together, so on the loading screen and on the page it still drives nose-first (flipped, it drives away from you).
 Both reload the page and bring you back to the screen you were on.
 The credit line there names the model, its author and its license, which Sketchfab's terms require.
-Only the make, model and year go to Sketchfab, never the VIN. If the API has no token, or nothing matches, the built-in sedan is shown.
+Only the make, model and year go to Sketchfab, never the VIN. If the API has no token, or nothing matches, the built-in car is shown.
 Where the browser can't draw 3D at all, an outline car is shown instead.
