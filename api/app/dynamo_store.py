@@ -90,6 +90,21 @@ class DynamoStore:
 
     def device(self, device_id: str) -> dict:
         return self._devices.get_item(Key={"device_id": device_id}).get("Item") or {}
+
+    def set_online(self, device_id: str, online: bool, at: datetime) -> bool:
+        """Note that a tracker connected or dropped. False if it isn't one of ours, or a newer change is already saved."""
+        try:
+            self._devices.update_item(
+                Key={"device_id": device_id},
+                UpdateExpression="SET #online = :o, online_since = :t",
+                # IoT Core can deliver these events late, twice or out of order, so only a newer one counts.
+                ConditionExpression="attribute_exists(device_id) AND (attribute_not_exists(online_since) OR online_since < :t)",
+                ExpressionAttributeNames={"#online": "online"},
+                ExpressionAttributeValues={":o": online, ":t": ts_key(at)},
+            )
+            return True
+        except self._devices.meta.client.exceptions.ConditionalCheckFailedException:
+            return False    
     
     def all_devices(self) -> list[dict]:
         rows = sorted(all_items(self._devices.scan), key=lambda row: row["device_id"])

@@ -52,7 +52,15 @@ class InMemoryStore:
 
     def device(self, device_id: str) -> dict:
         return self._devices.get(device_id, {})
-
+    
+    def set_online(self, device_id: str, online: bool, at: datetime.datetime) -> bool:
+        """Note that a tracker connected or dropped. False if it isn't one of ours, or a newer change is already saved."""
+        device = self._devices.get(device_id)
+        if device is None or device.get("online_since", "") >= at.isoformat():
+            return False
+        device.update(online=online, online_since=at.isoformat())
+        return True
+    
     def all_devices(self) -> list[dict]:
         return [{"id": d, "vehicleId": row.get("vehicle_id"), "vin": row.get("vin"), "createdAt": row.get("created_at")}
                 for d, row in sorted(self._devices.items())]

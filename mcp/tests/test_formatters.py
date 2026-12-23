@@ -102,3 +102,10 @@ def test_status_says_how_old_a_remembered_value_is():
     text = format_status(parked)
     assert "Fuel: 13.3% (last known, measured 2026-12-05T22:10:00+00:00)" in text
     assert "Battery: 14.7 V\n" in text      # measured with this reading, so nothing extra to say   
+
+
+def test_status_says_when_the_tracker_went_offline():
+    tracker = {"id": "tracker1", "online": False, "since": "2026-12-23T19:51:00.000Z"}
+    text = format_status({"data": {**STATUS["data"], "tracker": tracker, "trackerBatteryVolts": 3.4}})
+    assert "Tracker: offline since 2026-12-23T19:51:00.000Z" in text and "Tracker battery: 3.4 V" in text
+    assert "Tracker" not in format_status(STATUS)      # nothing known yet, so nothing claimed

@@ -57,6 +57,7 @@ def test_every_reading_field_survives_the_round_trip(store):
         fuel_pct=13.3, battery_v=14.7, odometer_mi=53654.8,
         vin="WP0ZZZ99ZTS390000",
         fault_codes=["P0420"], on_battery=True, fuel_rate_gph=0.4,
+        tracker_battery_v=3.91,
         last_known={"fuel_pct": {"value": 14.1, "time": "2026-12-03T12:00:00Z"}},
     )
     # Guard: if a field is added to Reading, it must be added to this sample too.
@@ -276,3 +277,16 @@ def test_last_known_values_survive_while_parked(store, monkeypatch):
         "fuelPercent": 1, "batteryVolts": 2, "odometerMiles": 1}
     assert status.time.minute == 4 and status.rpm is None     # location is current, and an old rpm is never repeated
     assert store.latest("car1").fuel_pct is None              # the reading itself still says what the car really sent
+
+
+
+def test_tracker_online_keeps_only_the_newest_change(store):
+    at = lambda minute: datetime(2026, 12, 23, 15, minute, tzinfo=timezone.utc)
+    store.assign("tracker1", "car1")
+    assert store.set_online("tracker1", True, at(1)) is True
+    assert store.set_online("tracker1", False, at(5)) is True
+    assert store.set_online("tracker1", True, at(3)) is False       # an older event, delivered late
+    assert store.set_online("tracker1", False, at(5)) is False      # the same event, delivered twice
+    assert store.device("tracker1")["online"] is False and store.device("tracker1")["vehicle_id"] == "car1"
+    assert store.set_online("some-browser", True, at(6)) is False   # not a tracker: no row is made for it
+    assert store.device("some-browser") == {}

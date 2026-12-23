@@ -86,6 +86,17 @@ def show(value, unit: str = "") -> str:
     return "unknown" if value is None else f"{value}{unit}"
 
 
+def format_tracker(d: dict) -> str:
+    """Whether the tracker itself is online, and its own battery. Empty when neither is known."""
+    tracker, volts = d.get("tracker") or {}, d.get("trackerBatteryVolts")
+    lines = []
+    if tracker.get("online") is not None:
+        lines.append(f"Tracker: {'online' if tracker['online'] else 'offline'} since {tracker['since']}")
+    if volts is not None:
+        lines.append(f"Tracker battery: {volts} V")
+    return "".join("\n" + line for line in lines)
+
+
 def format_status(body: dict) -> str:
     """Turn the status response into readable text."""
     d = body["data"]
@@ -100,7 +111,7 @@ def format_status(body: dict) -> str:
         f"Fuel: {show(d['fuelPercent'], '%')}{as_of(d, 'fuelPercent')}\n"
         f"Battery: {show(d['batteryVolts'], ' V')}{as_of(d, 'batteryVolts')}\n"
         f"Odometer: {show(d['odometerMiles'], ' mi')}{as_of(d, 'odometerMiles')}\n"
-        f"Fault codes: {faults}"
+        f"Fault codes: {faults}{format_tracker(d)}"
     )
 
 

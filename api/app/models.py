@@ -25,6 +25,7 @@ class Reading(BaseModel):
     odometer_mi: float | None = Field(default=None, ge=0)
     vin: str | None = Field(default=None, min_length=17, max_length=17)
     fuel_rate_gph: float | None = Field(default=None, ge=0, le=50)
+    tracker_battery_v: float | None = Field(default=None, ge=0, le=6)   # the board's own battery, not the car's
     last_known: dict[str, Stat] = {}   # filled in by the ingest Lambda, never by the tracker
 
     def stat(self, name: str) -> Stat | None:
@@ -48,6 +49,7 @@ class VehicleStatus(BaseModel):
     faultCodes: list[str]
     onBattery: bool
     fuelRateGph: float | None
+    trackerBatteryVolts: float | None = None
     statTimes: dict[str, datetime] = {}   # when fuel, battery and odometer were each measured
 
     @classmethod
@@ -60,5 +62,6 @@ class VehicleStatus(BaseModel):
             speedMph=r.speed_mph, rpm=r.rpm, coolantC=r.coolant_c,
             **{name: stat.value if stat else None for name, stat in stats.items()},
             faultCodes=r.fault_codes, onBattery=r.on_battery, fuelRateGph=r.fuel_rate_gph,
+            trackerBatteryVolts=r.tracker_battery_v,
             statTimes={name: stat.time for name, stat in stats.items() if stat},
         )

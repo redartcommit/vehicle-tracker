@@ -44,14 +44,19 @@ def _iot():
 
 def publish(vehicle_id: str, reading: Reading) -> bool:
     """Push a reading to everyone watching this vehicle, in the same shape the API's /status route returns."""
+    return push(vehicle_id, VehicleStatus.from_reading(vehicle_id, reading).model_dump_json())
+
+
+def push(vehicle_id: str, payload: str) -> bool:
+    """Send a message to everyone watching this vehicle."""
     client, topic = _iot(), topic_for(vehicle_id)
     if not client or not topic:
         return False
     try:
-        client.publish(topic=topic, qos=0, payload=VehicleStatus.from_reading(vehicle_id, reading).model_dump_json())
+        client.publish(topic=topic, qos=0, payload=payload)
         return True
-    except Exception as e:   # the reading is already saved; a missed push only means the dashboard falls back to asking
-        log.warning("couldn't push the reading for %s: %s", vehicle_id, e)
+    except Exception as e:   # it's already saved; a missed push only means the dashboard falls back to asking
+        log.warning("couldn't push to %s: %s", vehicle_id, e)
         return False
 
 

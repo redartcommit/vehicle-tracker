@@ -119,6 +119,10 @@ data "aws_iam_policy_document" "dynamo" {
     actions   = ["dynamodb:GetItem", "dynamodb:Query", "dynamodb:Scan"] # read owners; only the scripts and ingest write
     resources = [aws_dynamodb_table.vehicles.arn, "${aws_dynamodb_table.vehicles.arn}/index/*"]
   }
+  statement {
+    actions   = ["dynamodb:GetItem"] # is this car's tracker online?
+    resources = [aws_dynamodb_table.devices.arn]
+  }
 }
 
 resource "aws_iam_role_policy" "dynamo" {
@@ -155,6 +159,7 @@ resource "aws_lambda_function" "api" {
       STORE_DB        = "dynamo"
       TELEMATICS_TABLE = aws_dynamodb_table.telematics.name
       VEHICLES_TABLE  = aws_dynamodb_table.vehicles.name
+      DEVICES_TABLE   = aws_dynamodb_table.devices.name
       TICKET_SECRET   = var.ticket_secret
       SKETCHFAB_TOKEN = var.sketchfab_token
       COGNITO_ISSUER     = "https://${aws_cognito_user_pool.people.endpoint}"

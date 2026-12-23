@@ -35,7 +35,7 @@ def make_store():
         return DynamoStore(
             os.environ["TELEMATICS_TABLE"],
             os.environ["VEHICLES_TABLE"],
-            os.environ.get("DEVICES_TABLE"),   # only the MQTT ingest Lambda gets this one
+            os.environ.get("DEVICES_TABLE"),  
         )
     return InMemoryStore()
 
@@ -115,12 +115,20 @@ def get_location(vehicle_id: str):
     }
 
 
+def tracker_of(vehicle_id: str) -> dict | None:
+    """The tracker in this vehicle, and whether it's online. None if there's no tracker in it."""
+    device_id = store.vehicle(vehicle_id).get("device_id")
+    if not device_id:
+        return None
+    device = store.device(device_id)
+    return {"id": device_id, "online": device.get("online"), "since": device.get("online_since")}   # online None = not known yet
+
 @app.get("/vehicles/{vehicle_id}/status", dependencies=[Depends(require_reader)])
 def get_status(vehicle_id: str):
     r = store.latest(vehicle_id)
     if r is None:
         raise HTTPException(status_code=404, detail="no readings")
-    return {"data": VehicleStatus.from_reading(vehicle_id, r)}
+    return {"data": {**VehicleStatus.from_reading(vehicle_id, r).model_dump(), "tracker": tracker_of(vehicle_id)}}
 
 
 @app.get("/vehicles/{vehicle_id}/faults", dependencies=[Depends(require_reader)])
