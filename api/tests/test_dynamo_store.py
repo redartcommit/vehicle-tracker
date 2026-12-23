@@ -239,3 +239,17 @@ def test_daily_totals_live_on_the_vehicle_row_and_leave_the_rest_alone(store):
     store.add_vehicle("car1", owner_id="user-2")                                                        # and changing them keeps the totals
     assert len(store.daily("car1")) == 2
     assert [car["id"] for car in store.all_vehicles(owner_id="user-2")] == ["car1"]
+
+def test_owner_can_be_set_and_taken_away(store):
+    store.add_vehicle("car1", owner_id="user-1")
+    store.set_owner("car1", "user-2")
+    assert store.owner_of("car1") == "user-2" and store.all_vehicles()[0]["ownerId"] == "user-2"
+    store.set_owner("car1", None)
+    assert store.owner_of("car1") is None and store.all_vehicles(owner_id="user-2") == []
+
+
+def test_all_devices_lists_every_tracker_with_its_car(store):
+    store.add_device("tracker2")
+    store.assign("tracker1", "car1", vin="WP0ZZZ99ZTS390000")
+    assert [(d["id"], d["vehicleId"], d["vin"]) for d in store.all_devices()] == [
+        ("tracker1", "car1", "WP0ZZZ99ZTS390000"), ("tracker2", None, None)]    

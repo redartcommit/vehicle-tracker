@@ -36,7 +36,15 @@ class InMemoryStore:
         cars = [v for v, car in self._vehicles.items() if owner_id is None or car.get("owner_id") == owner_id]
         newest_first = sorted(cars, key=lambda v: self._vehicles[v]["created_at"], reverse=True)
         return [{"id": v, "createdAt": self._vehicles[v]["created_at"], "vin": self._vehicles[v].get("vin"),
-                 "deviceId": self._vehicles[v].get("device_id")} for v in newest_first[:limit]]
+                 "deviceId": self._vehicles[v].get("device_id"), "ownerId": self._vehicles[v].get("owner_id")}
+                for v in newest_first[:limit]]
+
+    def set_owner(self, vehicle_id: str, owner_id: str | None):
+        """Give the car to someone, or to no one (None): then only admins see it."""
+        if owner_id:
+            self._vehicles[vehicle_id]["owner_id"] = owner_id
+        else:
+            self._vehicles[vehicle_id].pop("owner_id", None)
 
     # --- devices: the trackers ---
     def add_device(self, device_id: str):
@@ -45,6 +53,11 @@ class InMemoryStore:
     def device(self, device_id: str) -> dict:
         return self._devices.get(device_id, {})
 
+    def all_devices(self) -> list[dict]:
+        return [{"id": d, "vehicleId": row.get("vehicle_id"), "vin": row.get("vin"), "createdAt": row.get("created_at")}
+                for d, row in sorted(self._devices.items())]
+
+    
     def assign(self, device_id: str, vehicle_id: str, vin: str | None = None) -> bool:
         """Put a tracker in a vehicle. Returns False if it was already there."""
         self.add_vehicle(vehicle_id, vin=vin)

@@ -15,6 +15,20 @@ resource "aws_cognito_user_pool" "people" {
 
   admin_create_user_config {
     allow_admin_create_user_only = true   # no public sign-up: an admin adds each person
+
+    # The email Cognito sends when an admin invites someone. {username} and {####} are filled in by Cognito.
+    invite_message_template {
+      email_subject = "You're invited to SAMMY Telematics"
+      email_message = <<-EOT
+        <p>Hi,</p>
+        <p>You've been given access to SAMMY Telematics, where you can see your vehicle's location, health and trips.</p>
+        <p><b>Sign in here:</b> <a href="${var.dashboard_url}">${var.dashboard_url}</a></p>
+        <p>Email: <b>{username}</b><br>Temporary password: <b>{####}</b></p>
+        <p>Open the link, choose Sign in, and enter these. You'll be asked to pick your own password right away.
+        The temporary password stops working after 7 days.</p>
+      EOT
+      sms_message   = "SAMMY Telematics: your username is {username} and your temporary password is {####}"
+    }
   }
 
   password_policy {

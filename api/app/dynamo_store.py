@@ -72,7 +72,15 @@ class DynamoStore:
             items = all_items(self._vehicles.scan)
         newest_first = sorted(items, key=lambda car: car.get("created_at") or "", reverse=True)
         return [{"id": car["vehicle_id"], "createdAt": car.get("created_at"), "vin": car.get("vin"),
-                 "deviceId": car.get("device_id")} for car in newest_first[:limit]]
+                 "deviceId": car.get("device_id"), "ownerId": car.get("owner_id")} for car in newest_first[:limit]]
+
+    def set_owner(self, vehicle_id: str, owner_id: str | None):
+        """Give the car to someone, or to no one (None): then only admins see it."""
+        if owner_id:
+            self._vehicles.update_item(Key={"vehicle_id": vehicle_id}, UpdateExpression="SET owner_id = :o",
+                                       ExpressionAttributeValues={":o": owner_id})
+        else:
+            self._vehicles.update_item(Key={"vehicle_id": vehicle_id}, UpdateExpression="REMOVE owner_id")
 
     # --- devices: the trackers ---
     def add_device(self, device_id: str):
@@ -82,7 +90,12 @@ class DynamoStore:
 
     def device(self, device_id: str) -> dict:
         return self._devices.get_item(Key={"device_id": device_id}).get("Item") or {}
-
+    
+    def all_devices(self) -> list[dict]:
+        rows = sorted(all_items(self._devices.scan), key=lambda row: row["device_id"])
+        return [{"id": row["device_id"], "vehicleId": row.get("vehicle_id"), "vin": row.get("vin"),
+                 "createdAt": row.get("created_at")} for row in rows]
+    
     def assign(self, device_id: str, vehicle_id: str, vin: str | None = None) -> bool:
         """Put a tracker in a vehicle. Returns False if it was already there."""
         self.add_vehicle(vehicle_id, vin=vin)
