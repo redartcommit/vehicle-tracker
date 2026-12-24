@@ -16,7 +16,8 @@ import jwt
 from mcp.server.transport_security import TransportSecuritySettings
 from starlette.responses import JSONResponse
 
-from vehicle_tracker_mcp.tracker import caller_token, mcp
+from .api_client import caller_token
+from .tracker import mcp
 
 MCP_URL = os.environ["MCP_URL"]              # this server's public address, exactly as it's typed into Claude
 ISSUER = os.environ["COGNITO_ISSUER"]        # our user pool: the only sign-in service this server trusts
