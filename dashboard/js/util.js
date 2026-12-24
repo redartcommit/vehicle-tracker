@@ -43,6 +43,11 @@ export const esc = (s) =>
   String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]); // names come from the API: never trust them as HTML
 export const ageOf = (s) => (Date.now() - new Date(s.time).getTime()) / 1000;
 export const dateTime = (d) => new Date(d).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+// A time as short as it can be: "2:51 PM" today, "Dec 19, 2:51 PM" before that.
+export const clock = (d) =>
+  new Date(d).toDateString() === new Date().toDateString()
+    ? new Date(d).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })
+    : dateTime(d);
 export const pct = (v, m) => (v == null ? 0 : Math.max(0, Math.min(1, (v - m.min) / (m.max - m.min))));
 
 // The outline car. It stands in wherever the 3D car can't be drawn.

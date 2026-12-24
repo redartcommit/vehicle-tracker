@@ -69,8 +69,14 @@ export const Live = {
   },
   // A reading arrived. It has the same shape as the API's status answer, so it goes down the same path.
   got(s) {
-    if (!s || !s.id || !s.time || older(s, Fleet.status[s.id])) return; // ignore a late, out-of-order one
-    s = withKnown(s);
+    const before = s && Fleet.status[s.id];
+    if (s?.tracker && !s.time) {
+      if (!before) return;
+      s = { ...before, tracker: s.tracker }; // not a reading: the tracker itself came online or dropped
+    } else {
+      if (!s || !s.id || !s.time || older(s, before)) return; // ignore a late, out-of-order one
+      s = withKnown({ ...s, tracker: s.tracker || before?.tracker }); // a pushed reading doesn't repeat the tracker's status
+    }
     Fleet.status[s.id] = s;
     if (s.id === cfg.device) showPushed(s);
     drawPages();

@@ -1,11 +1,19 @@
 // The Admin page: invite people, register vehicles, set owners and assign trackers.
 // Each action is one call to the admin API, which checks again that you're an admin. This page only asks; it decides nothing.
 
+import { trackerOf, trackerBattery } from "./tracker.js";
 import { cfg } from "./config.js";
-import { $, esc } from "./util.js";
+import { esc, $ } from "./util.js";
 import { api } from "./api.js";
-import { plural, Fleet } from "./fleet.js";
+import { Fleet, plural } from "./fleet.js";
 import { Splash } from "./car3d.js";
+
+// "Online · Battery 4.0 V, good", from the readings of the car it's in.
+function trackerLine(t) {
+  const s = Fleet.status[t.vehicleId],
+    now = trackerOf(s);
+  return now ? `<small>${[now.word, trackerBattery(s)].filter(Boolean).map(esc).join(" · ")}</small>` : "";
+}
 
 export const Admin = {
   data: null,
@@ -113,7 +121,7 @@ export const Admin = {
       .map(
         (
           t,
-        ) => `<div class="prow"><span class="grow"><b>${esc(t.id)}</b><small>${t.vin ? "Last reported VIN " + esc(t.vin) : "Hasn't reported a VIN"}</small></span>
+        ) => `<div class="prow"><span class="grow"><b>${esc(t.id)}</b><small>${t.vin ? "Last reported VIN " + esc(t.vin) : "Hasn't reported a VIN"}</small>${trackerLine(t)}</span>
         <span class="pill ${t.vehicleId ? "" : "dim"}">${t.vehicleId ? "In " + esc(t.vehicleId) : "Not in a vehicle"}</span></div>`,
       )
       .join("");

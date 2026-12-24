@@ -25,12 +25,15 @@
       <div class="car" id="car"></div>
     </div>
     <div class="stack">
+      <div class="card tracker" id="trackerCard" role="status" hidden>
+        <span class="tdot"></span><div class="grow"><h3>Tracker · <span id="trackerWord"></span></h3><p id="trackerNote"></p></div>
+      </div>
       <button class="card alert" id="alert">
         <div class="row"><span class="tri"></span><h3 class="grow" id="alertText">Checking vehicle health…</h3><span class="chev">›</span></div>
       </button>
       <button class="card" id="fuelCard">
         <div class="row"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 20V6a2 2 0 0 1 2-2h5a2 2 0 0 1 2 2v14M4 20h11M7 8h5v4H7zM14 11h2a2 2 0 0 1 2 2v3a1.5 1.5 0 0 0 3 0V9l-3-3"/></svg>
-          <h3 class="grow"><span id="fuelLabel">Fuel</span> · <span class="num fuelval" id="fuelPct">—</span></h3><span class="chev">›</span></div>
+          <h3 class="grow"><span id="fuelLabel">Fuel</span> · <span class="num fuelval" id="fuelPct">—</span><small id="fuelAsOf"></small></h3><span class="chev">›</span></div>
         <div class="fuelbar"><i id="fuelBar"></i></div>
       </button>
       <div class="card" id="liveCard" role="button" tabindex="0">
@@ -118,9 +121,9 @@
     <div class="grab"></div>
     <header><button data-close>×</button><h2 class="head">Trip Data</h2></header>
     <h4>Overview</h4>
-    <div class="kv"><span>Fuel Level</span><b class="num" id="tFuel">—</b></div>
-    <div class="kv"><span>Mileage</span><b class="num" id="tOdo">—</b></div>
-    <div class="kv"><span>Battery</span><b class="num" id="tBat">—</b></div>
+    <div class="kv"><span>Fuel Level</span><b class="num"><span id="tFuel">—</span><small id="tFuelAt"></small></b></div>
+    <div class="kv"><span>Mileage</span><b class="num"><span id="tOdo">—</span><small id="tOdoAt"></small></b></div>
+    <div class="kv"><span>Battery</span><b class="num"><span id="tBat">—</span><small id="tBatAt"></small></b></div>
     <h4>Latest Trip</h4>
     <p class="note" id="tWhen">—</p>
     <div id="tripRows"></div>

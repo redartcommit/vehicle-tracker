@@ -1,7 +1,7 @@
 // What the car reports, and what it means in plain words: the readings, the fault codes, and when a reading becomes an alert.
 
-import { FRESH_S } from "./config.js";
-import { ageOf, fmt, dateTime, ago, esc } from "./util.js";
+import { isNow, trackerAlerts, trackerOf, wasActive } from "./tracker.js";
+import { ageOf, fmt, dateTime, clock, ago, esc } from "./util.js";
 
 // ---------- Readings the dashboard can show ----------
 
@@ -99,7 +99,7 @@ export function alertsFor(s) {
     const d = explain(code);
     out.push({ sev: d.sev, title: `${d.title} (${code})`, detail: d.todo });
   }
-  if (age < FRESH_S && s.coolantC != null && s.coolantC >= HOT_C)
+  if (isNow(s) && s.coolantC != null && s.coolantC >= HOT_C)
     out.push({
       sev: "high",
       title: "Engine is running hot",
@@ -119,17 +119,13 @@ export function alertsFor(s) {
     });
   if (s.fuelPercent != null && s.fuelPercent < LOW_FUEL_PCT)
     out.push({ sev: "med", title: "Low fuel", detail: `About ${Math.round(s.fuelPercent)}% left. Refuel soon.` });
-  if (s.onBattery)
-    out.push({
-      sev: "med",
-      title: "Tracker is unplugged",
-      detail: "The tracker is running on its backup battery. Check that it's seated in the car's diagnostic port.",
-    });
-  if (age > SILENT_S)
+  out.push(...trackerAlerts(s));
+  if (age > SILENT_S && s.tracker?.online == null)
     out.push({
       sev: "med",
       title: "Not reporting",
-      detail: `No readings since ${dateTime(s.time)}. The car may be parked without coverage, or the tracker may be unplugged.`,
+      detail: `No readings since ${dateTime(s.time)}. The car may be parked without coverage, or the tracker may be off.`,
+      tracker: true,
     });
   return out.sort((a, b) => (a.sev === "high" ? 0 : 1) - (b.sev === "high" ? 0 : 1));
 }
@@ -137,12 +133,25 @@ export function alertsFor(s) {
 export function stateOf(s) {
   if (!s) return { k: "none", rank: 4, text: "No readings yet" };
   const age = ageOf(s),
-    fresh = age < FRESH_S;
+    fresh = isNow(s),
+    tracker = trackerOf(s)?.k;
+  if (tracker === "checking") return { k: "lost", rank: 0, text: "Connection lost, checking…" };
+  if (tracker === "offline")
+    return wasActive(s) // it was running when we lost it, so "Parked" would be a guess
+      ? { k: "off", rank: 0, text: "Tracker offline since " + clock(s.tracker.since) }
+      : { k: "parked", rank: 2, text: "Parked · tracker offline since " + clock(s.tracker.since) };
   if (fresh && s.speedMph > 1) return { k: "moving", rank: 0, text: `Driving · ${Math.round(s.speedMph)} mph` };
   if (fresh && s.rpm > 0) return { k: "idle", rank: 1, text: "Idling" };
+  if (tracker === "nocar") return { k: "off", rank: 2, text: "Tracker can't reach the car" };
   if (fresh) return { k: "parked", rank: 2, text: "Parked" };
   if (age < SILENT_S) return { k: "parked", rank: 2, text: "Parked · last seen " + ago(age) };
   return { k: "off", rank: 3, text: "Not reporting · last seen " + ago(age) };
+}
+// Fuel, battery and odometer stop with the engine, so the API repeats the last value the car gave, with the time it was measured.
+// This says so when that was more than a couple of minutes before the reading itself.
+export function asOf(s, field) {
+  const measured = s[field] == null ? null : s.statTimes?.[field];
+  return measured && new Date(s.time) - new Date(measured) > 120000 ? "As of " + clock(measured) : "";
 }
 export const batteryWord = (s) =>
   s.batteryVolts == null

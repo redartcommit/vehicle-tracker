@@ -197,3 +197,65 @@ def test_expired_sign_in_asks_you_to_sign_in_again(open_dashboard):
     page.wait_for_selector("#setup.on")
     assert "Sign in again" in text(page, "setupErr")
     assert page.errors == []
+
+
+def at(seconds_ago):
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - seconds_ago))
+
+
+ONLINE = {"id": "rated-E", "online": True, "since": at(3600)}
+
+
+def test_losing_the_tracker_mid_drive_never_says_parked(open_dashboard):
+    """Readings stop while driving: first "checking", then "offline" once AWS says so. The needles stop too."""
+    driving = reading("my-car", None, speedMph=42, rpm=2000, tracker=ONLINE, carLink=True, onBattery=True, trackerBatteryVolts=4.0)
+    api = PretendApi({"my-car": driving})
+    page = open_dashboard(api)
+    assert text(page, "trackerWord") == "Online" and "4.0 V, good" in text(page, "trackerNote")
+    assert text(page, "liveState").startswith("Driving")
+
+    quiet = {**driving, "time": at(16)}                                     # 16 seconds of silence
+    api.cars["my-car"] = quiet
+    page.evaluate("sammy.start()")
+    page.wait_for_function("document.getElementById('trackerWord').textContent.includes('checking')")
+    assert "Parked" not in text(page, "liveState")
+    page.wait_for_function("document.getElementById('gSpeed').textContent === '0'")
+
+    api.cars["my-car"] = {**quiet, "tracker": {**ONLINE, "online": False, "since": at(1)}}
+    page.wait_for_function("document.getElementById('trackerWord').textContent.startsWith('Offline since')")
+    assert "4.0 V" in text(page, "trackerNote") and "Parked" not in text(page, "liveState")
+    page.evaluate("sammy.go('alerts')")
+    assert "went offline while the engine was running" in text(page, "alertRows")
+    assert page.errors == []
+
+
+def test_parked_car_shows_when_its_last_values_were_measured(open_dashboard):
+    parked = reading("my-car", None, speedMph=None, rpm=None, coolantC=None, tracker=ONLINE, carLink=True, onBattery=True,
+                     trackerBatteryVolts=3.4, statTimes={"fuelPercent": at(1800), "batteryVolts": at(1800), "odometerMiles": at(1800)})
+    page = open_dashboard(PretendApi({"my-car": parked}))
+    assert text(page, "fuelPct") == "63%" and text(page, "fuelAsOf").startswith("As of ")
+    assert "low" in text(page, "trackerNote")
+    page.evaluate("sammy.go('alerts')")
+    assert "Tracker battery is low" in text(page, "alertRows") and "unplugged" not in text(page, "alertRows")
+    assert page.errors == []
+
+
+def test_adapter_out_says_so_and_keeps_the_location(open_dashboard):
+    page = open_dashboard(PretendApi({"my-car": reading("my-car", None, speedMph=None, rpm=None, coolantC=None, tracker=ONLINE,
+                                                        carLink=False, onBattery=False)}))
+    assert text(page, "trackerWord") == "Can't reach the car"
+    assert "27.77" in page.get_attribute("#mapLink", "href")
+    assert page.errors == []
+
+
+def test_tracker_dropping_is_pushed_without_a_new_reading(open_dashboard):
+    api = PretendApi({"my-car": reading("my-car", None, rpm=0, tracker=ONLINE, carLink=True, onBattery=True, trackerBatteryVolts=4.0)})
+    page = open_dashboard(api)
+    gone = {**ONLINE, "online": False, "since": at(-1)}
+    api.cars["my-car"] = {**api.cars["my-car"], "tracker": gone}
+    page.evaluate("s => sammy.Live.got(s)", {"id": "my-car", "tracker": gone})
+    assert text(page, "trackerWord").startswith("Offline since")
+    assert text(page, "fuelPct") == "63%"                                   # the last reading is still there
+    page.evaluate("s => sammy.Live.got(s)", {**api.cars["my-car"], "time": at(-5), "tracker": None})   # a newer reading: it's back
+    assert text(page, "trackerWord") == "Online"
+    assert page.errors == []

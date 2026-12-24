@@ -1,10 +1,11 @@
 // Every vehicle you may see, and the pages built from them: Fleet Overview, Alerts, Maintenance and Fuel.
 
-import { session, cfg, QUIET_MS, FRESH_S, store } from "./config.js";
-import { $, esc, fmt, ageOf, dateTime } from "./util.js";
+import { trackerOf, trackerBattery, isNow } from "./tracker.js";
+import { session, cfg, QUIET_MS, store } from "./config.js";
+import { $, esc, fmt, dateTime } from "./util.js";
 import { Auth } from "./auth.js";
 import { api, forCar, decodeVin } from "./api.js";
-import { stateOf, alertsFor, alertRow, explain, batteryWord, cToF, tempWord, LOW_FUEL_PCT } from "./readings.js";
+import { stateOf, alertsFor, alertRow, explain, asOf, batteryWord, cToF, tempWord, LOW_FUEL_PCT } from "./readings.js";
 import { withKnown, older, start } from "./vehicle.js";
 import { Live } from "./live.js";
 import { go } from "./shell.js";
@@ -232,11 +233,13 @@ function drawMaint(rows) {
         if (!s)
           return `<div class="vcard">${cardHead(r, `<span class="pill dim">No data</span>`)}<p class="note" style="padding-bottom:10px">This vehicle hasn't sent a reading yet.</p></div>`;
         const codes = s.faultCodes || [],
-          active = r.alerts.filter((a) => a.sev === "high").length;
+          tracker = trackerOf(s),
+          problems = r.alerts.filter((a) => !a.tracker), // the car's own: a tracker going offline doesn't mean the car needs service
+          active = problems.some((a) => a.sev === "high");
         // Codes seen in recent readings that aren't active now: useful to a mechanic, so keep them visible
         const past = new Map();
         for (const f of Fleet.faults[r.id] || []) for (const c of f.codes) if (!codes.includes(c) && !past.has(c)) past.set(c, f.time);
-        return `<div class="vcard">${cardHead(r, r.alerts.length ? `<span class="pill bad">${active ? "Service needed" : "Needs attention"}</span>` : `<span class="pill">Healthy</span>`)}
+        return `<div class="vcard">${cardHead(r, problems.length ? `<span class="pill bad">${active ? "Service needed" : "Needs attention"}</span>` : `<span class="pill">Healthy</span>`)}
       ${kv("Check engine", codes.length ? plural(codes.length, "fault code") : "No fault codes")}
       ${codes
         .map((c) => {
@@ -244,10 +247,11 @@ function drawMaint(rows) {
           return alertRow({ sev: d.sev, title: `${d.title} (${c})`, detail: d.todo });
         })
         .join("")}
-      ${kv("Odometer", s.odometerMiles == null ? "—" : fmt(s.odometerMiles, 0) + " mi")}
-      ${kv("Battery", s.batteryVolts == null ? "—" : fmt(s.batteryVolts, 1) + " V", batteryWord(s))}
+      ${kv("Odometer", s.odometerMiles == null ? "—" : fmt(s.odometerMiles, 0) + " mi", asOf(s, "odometerMiles"))}
+      ${kv("Battery", s.batteryVolts == null ? "—" : fmt(s.batteryVolts, 1) + " V", [batteryWord(s), asOf(s, "batteryVolts")].filter(Boolean).join(" · "))}
       ${kv("Engine temperature", s.coolantC == null ? "—" : fmt(cToF(s.coolantC), 0) + " °F", tempWord(s))}
-      ${kv("Last reading", ageOf(s) < FRESH_S ? "Just now" : dateTime(s.time))}
+      ${tracker ? kv("Tracker", esc(tracker.word), trackerBattery(s)) : ""}
+      ${kv("Last reading", isNow(s) ? "Just now" : dateTime(s.time))}
       ${past.size ? `<h4>Seen earlier, not active now</h4>` + [...past].map(([c, t]) => kv(`${esc(explain(c).title)} (${esc(c)})`, dateTime(t))).join("") : ""}
       <div class="kv"><button class="link" data-id="${esc(r.id)}">Open vehicle</button></div></div>`;
       })
@@ -262,9 +266,9 @@ function drawFuel(rows) {
           return `<div class="vcard">${cardHead(r, `<span class="pill dim">No data</span>`)}<p class="note" style="padding-bottom:10px">This vehicle hasn't sent a reading yet.</p></div>`;
         const low = s.fuelPercent != null && s.fuelPercent < LOW_FUEL_PCT,
           t = Fleet.trips[r.id],
-          burning = ageOf(s) < FRESH_S && s.rpm > 0;
+          burning = isNow(s) && s.rpm > 0;
         return `<div class="vcard ${low ? "low" : ""}">${cardHead(r, s.fuelPercent == null ? `<span class="pill dim">No fuel reading</span>` : low ? `<span class="pill bad">Low fuel</span>` : `<span class="pill">OK</span>`)}
-      ${kv("Fuel level", s.fuelPercent == null ? "—" : `<span class="fuelval">${Math.round(s.fuelPercent)}%</span>`)}
+      ${kv("Fuel level", s.fuelPercent == null ? "—" : `<span class="fuelval">${Math.round(s.fuelPercent)}%</span>`, asOf(s, "fuelPercent"))}
       <div class="fuelbar"><i style="width:${Math.max(0, Math.min(100, s.fuelPercent ?? 0))}%"></i></div>
       ${kv("Using now", burning && s.fuelRateGph != null ? fmt(s.fuelRateGph, 2) + " gal/h" : burning ? "—" : "Engine off", burning && !(s.speedMph > 1) ? "Idling: burning fuel without moving" : "")}
       ${weekRows(Fleet.usage[r.id])}
@@ -297,6 +301,15 @@ function weekRows(u) {
     kv("Fuel economy", u.averageMpg == null ? "—" : fmt(u.averageMpg, 1) + " mpg")
   );
 }
+// A tracker going quiet is the absence of news, so nothing arrives to redraw the page. Look once a second instead.
+let seen = "";
+setInterval(() => {
+  const now = Fleet.cars.map((car) => trackerOf(Fleet.status[car.id])?.k).join();
+  if (now !== seen) {
+    seen = now;
+    drawPages();
+  }
+}, 1000);
 // Open one vehicle's own page. Picking a different car restarts the live readings for it.
 export function openVehicle(id) {
   if (id !== cfg.device) {

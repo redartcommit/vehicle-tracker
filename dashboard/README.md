@@ -20,6 +20,7 @@ Open http://localhost:8000, tap the gear, enter the API URL and tap **Sign in**.
 | `js/auth.js` | Sign-in with Cognito |
 | `js/api.js` | Talking to the tracker API, decoding a VIN |
 | `js/readings.js` | What the car reports, in plain words: readings, fault codes, alerts |
+| `js/tracker.js` | The tracker itself: online or not, its battery, and whether it can reach the car |
 | `js/vehicle.js` | The vehicle page and its timers |
 | `js/fleet.js` | The fleet and its pages: Overview, Alerts, Maintenance, Fuel |
 | `js/live.js` | The live stream from AWS IoT Core |
@@ -112,8 +113,19 @@ is in. It is drawn by the same 3D renderer as the main car, so nothing extra is 
 ## Last known values
 
 With the engine off, the car's computer stops answering, so a parked reading has a position but no fuel, battery or odometer.
-The page remembers the last value it saw for each (and the VIN), per vehicle, in this browser, and shows that in place of a blank.
-The "updated ... ago" line still says how old the reading is.
+The API fills those in with the last value the car gave and the time it was measured, and the page shows both ("As of 4:12 PM").
+As a backstop, and for the VIN, the page also remembers the last value this browser saw.
+
+## Tracker status
+
+The car and its tracker are separate: "Parked" is about the car, "Offline" is about the board. The Tracker card says which it is.
+All of it is worked out in `js/tracker.js`:
+
+- **Connection lost, checking…** The engine was running and nothing has arrived for 15 seconds. The page notices this by itself.
+- **Offline since …** AWS IoT Core confirmed it, about 45 seconds after the tracker's last contact. The last battery level hints at why.
+- **Can't reach the car.** The tracker is fine, but the OBD adapter isn't answering. Location still updates.
+- **Online, but not sending readings.** Connected, but probably without a GPS fix.
+- **Online,** with the board's own battery: good, low (under 3.5 V) or nearly empty (under 3.3 V). "Plugged in" when it's on USB.
 
 ## Plain language
 
@@ -123,7 +135,8 @@ The dashboard says what a reading means, not only what it is. All of it lives in
   Codes not in the list fall back to their family ("Transmission problem").
 - **Alerts** are worked out from the latest reading: a fault code, engine running hot (230 °F and up), battery not charging
   (under 13.0 V with the engine running), battery low (under 12.0 V with it off), low fuel (under 15%),
-  tracker unplugged, and not reporting (no reading for a day).
+  tracker offline, tracker battery low, tracker can't reach the car, and not reporting (no reading for a day, when the API
+  doesn't know the tracker's status).
 
 Nothing is stored for alerts: they describe the latest reading, so they clear by themselves when the reading does.
 

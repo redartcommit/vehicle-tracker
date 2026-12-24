@@ -1,10 +1,11 @@
 // The vehicle page: one car's readings, map, gauge and latest trip, and the timers that keep them current.
 
-import { store, FRESH_S, cfg, QUIET_MS, session, POLL_MS, TRIP_MS } from "./config.js";
+import { trackerOf, trackerBattery, trackerAlerts, isNow } from "./tracker.js";
+import { store, cfg, QUIET_MS, session, POLL_MS, TRIP_MS } from "./config.js";
 import { $, LINE_ART, toast, ago, tween, pct, fmt } from "./util.js";
 import { Auth } from "./auth.js";
 import { decodeVin, api, forCar } from "./api.js";
-import { METRICS, alertsFor, alertRow, LOW_FUEL_PCT } from "./readings.js";
+import { METRICS, stateOf, alertsFor, alertRow, LOW_FUEL_PCT, asOf } from "./readings.js";
 import { Fleet, drawPages } from "./fleet.js";
 import { Live } from "./live.js";
 import { openSheet, openSetup } from "./shell.js";
@@ -173,7 +174,13 @@ function showAge() {
   if (!last) return;
   const s = last,
     age = (Date.now() - new Date(s.time).getTime()) / 1000,
-    fresh = age < FRESH_S;
+    fresh = isNow(s),
+    tracker = trackerOf(s);
+  if (tracker?.k !== shownTracker) {
+    render(s); // the tracker went quiet or came back since the last drawing: stop the needles and the road, or start them
+    return;
+  }
+  showTracker(s, tracker);
   const moving = fresh && s.speedMph > 1,
     engineOn = fresh && s.rpm > 0;
   const state = moving ? "Driving now" : engineOn ? "Engine running" : "Live";
@@ -181,15 +188,21 @@ function showAge() {
     when = new Date(s.time);
   $("upd").textContent = fresh
     ? `${state} · updated ${secs}s ago`
-    : "Last seen " +
-      ago(age) +
+    : (tracker?.k === "checking" ? "Connection lost" : "Last seen " + ago(age)) +
       " · " +
       when.toLocaleString("en-US", { month: "numeric", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" });
   $("dot").classList.toggle("live", fresh);
   $("dot2").classList.toggle("live", fresh);
-  $("liveState").textContent = fresh
-    ? `${moving ? "Driving" : engineOn ? "Engine running" : "Connected"} · ${secs}s ago`
-    : "Parked · last seen " + ago(age);
+  $("liveState").textContent = fresh ? `${moving ? "Driving" : engineOn ? "Engine running" : "Connected"} · ${secs}s ago` : stateOf(s).text;
+}
+// The tracker's own line, above the car's cards: online or not, and its battery.
+let shownTracker;
+function showTracker(s, tracker) {
+  $("trackerCard").hidden = !tracker;
+  if (!tracker) return;
+  $("trackerCard").dataset.k = tracker.k === "online" && trackerAlerts(s).length ? "low" : tracker.k; // online, but its battery needs charging
+  $("trackerWord").textContent = tracker.word;
+  $("trackerNote").textContent = tracker.detail || trackerBattery(s);
 }
 setInterval(showAge, 1000);
 
@@ -199,9 +212,9 @@ let last = null,
   currentVin = "";
 async function render(s) {
   last = s;
-  const age = (Date.now() - new Date(s.time).getTime()) / 1000,
-    fresh = age < FRESH_S;
-  const moving = fresh && s.speedMph > 1;
+  shownTracker = trackerOf(s)?.k;
+  const fresh = isNow(s),
+    moving = fresh && s.speedMph > 1;
 
   // Car identity and theme (only when the VIN changes)
   if ((s.vin || "") !== currentVin || !render.themed) {
@@ -239,10 +252,14 @@ async function render(s) {
   Splash.drive(moving ? s.speedMph : 0);
 
   // Health: fault codes and anything else that needs attention, in plain words
-  const issues = alertsFor(s),
+  const issues = alertsFor(s).filter((a) => !a.tracker), // the tracker's own problems have their own card
     n = issues.length;
   $("alert").classList.toggle("bad", n > 0);
-  $("alertText").textContent = n ? issues[0].title + (n > 1 ? ` +${n - 1} more` : "") : "No problems found";
+  $("alertText").textContent = n
+    ? issues[0].title + (n > 1 ? ` +${n - 1} more` : "")
+    : fresh && s.carLink !== false
+      ? "No problems found"
+      : "No problems at last reading";
   $("faultRows").innerHTML = n
     ? issues.map((a) => alertRow(a)).join("")
     : `<div class="kv"><span>No fault codes, and every reading looks normal</span><b style="color:var(--ok)">OK</b></div>`;
@@ -253,6 +270,7 @@ async function render(s) {
   $("fuelLabel").textContent = low ? "Low fuel" : "Fuel";
   $("fuelPct").textContent = s.fuelPercent == null ? "—" : Math.round(s.fuelPercent) + "%";
   $("fuelBar").style.width = (s.fuelPercent ?? 0) + "%";
+  $("fuelAsOf").textContent = asOf(s, "fuelPercent");
 
   // Tiles
   document.querySelectorAll("#tiles .tile").forEach((t) => {
@@ -285,10 +303,14 @@ async function render(s) {
   }
 
   // Trip sheet overview
-  $("tFuel").textContent = s.fuelPercent == null ? "—" : Math.round(s.fuelPercent) + "%";
+  const kept = (id, field, value) => {
+    $(id).textContent = s[field] == null ? "—" : value;
+    $(id + "At").textContent = asOf(s, field);
+  };
+  kept("tFuel", "fuelPercent", Math.round(s.fuelPercent) + "%");
   $("tFuel").classList.toggle("warn", low);
-  $("tOdo").textContent = s.odometerMiles == null ? "—" : fmt(s.odometerMiles, 0) + " mi";
-  $("tBat").textContent = s.batteryVolts == null ? "—" : fmt(s.batteryVolts, 1) + " V";
+  kept("tOdo", "odometerMiles", fmt(s.odometerMiles, 0) + " mi");
+  kept("tBat", "batteryVolts", fmt(s.batteryVolts, 1) + " V");
 
   showMap(s.latitude, s.longitude);
 }
@@ -315,6 +337,8 @@ function blank() {
   $("fuelLabel").textContent = "Fuel";
   dash("fuelPct");
   $("fuelBar").style.width = "0%";
+  $("trackerCard").hidden = true;
+  for (const id of ["fuelAsOf", "tFuelAt", "tOdoAt", "tBatAt"]) $(id).textContent = "";
   document.querySelectorAll("#tiles .tile").forEach((t) => {
     t.querySelector(".val").style.strokeDashoffset = C * ARC;
     tween(t.querySelector(".n"), null);
@@ -373,11 +397,10 @@ function renderTrip(t) {
     kv("Average Consumption", t.averageMpg == null ? "—" : fmt(t.averageMpg, 1) + " mpg (US)");
 }
 
-// ---------- Polling ----------
 // ---------- Last known values ----------
 // With the engine off, the car's computer stops answering. The tracker still reports where the car is,
-// but that reading has no fuel, battery or odometer in it. So the page remembers the last value it saw for each
-// (per vehicle, in this browser) and shows that in place of a blank. The "updated ... ago" line still tells how old it is.
+// but that reading has no fuel, battery or odometer in it. The API fills in the last value the car gave, and when (see asOf).
+// This is the backstop for readings saved before the API did that, and for the VIN: the last value this browser saw.
 const KEPT = ["vin", "fuelPercent", "batteryVolts", "odometerMiles"];
 export function withKnown(s) {
   if (!s || !s.id) return s;
@@ -397,13 +420,14 @@ export function withKnown(s) {
   return filled;
 }
 
+// ---------- Polling ----------
 let pollTimer,
   tripTimer,
   failures = 0,
   polledAt = 0;
 export const older = (a, b) => !!(a && b && new Date(a.time) < new Date(b.time)); // is reading a older than reading b?
 async function poll() {
-  if (Live.up && last && Date.now() - polledAt < QUIET_MS) return; // the live stream is delivering: asking too would be wasted
+  if (Live.up && last && trackerOf(last)?.k !== "checking" && Date.now() - polledAt < QUIET_MS) return; // the live stream is delivering: asking too would be wasted
   polledAt = Date.now();
   const id = cfg.device;
   try {
