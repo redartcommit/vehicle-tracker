@@ -8,8 +8,8 @@ static HardwareSerial& modem = Serial1;   // the serial line wired to the modem
 // Read until `text` or an ERROR shows up, or time runs out. Returns everything read.
 static String readUntil(const char* text, uint32_t timeoutMs) {
   String reply;
-  uint32_t start = millis();
-  while (millis() - start < timeoutMs) {
+  uint32_t startedAt = millis();
+  while (millis() - startedAt < timeoutMs) {
     if (!modem.available()) { delay(1); continue; }   // rest instead of spinning: it saves battery
     while (modem.available()) reply += (char)modem.read();
     if (reply.indexOf(text) >= 0 || reply.indexOf("ERROR") >= 0) break;
@@ -33,13 +33,13 @@ String sendAT(const String& command, uint32_t timeoutMs) {
 // Turn the modem on. If it already answers (still on from before a re-flash),
 // skip the power key, because pressing it again would turn it OFF.
 void modemPowerOn() {
-  modem.begin(115200, SERIAL_8N1, MODEM_RX, MODEM_TX);
+  modem.begin(115200, SERIAL_8N1, MODEM_RX_PIN, MODEM_TX_PIN);
   if (isOk(sendAT("AT", 1000))) return;   // already on
 
-  pinMode(MODEM_PWR, OUTPUT);
-  digitalWrite(MODEM_PWR, HIGH);   // press the power key...
+  pinMode(MODEM_POWER_KEY_PIN, OUTPUT);
+  digitalWrite(MODEM_POWER_KEY_PIN, HIGH);   // press the power key...
   delay(1000);
-  digitalWrite(MODEM_PWR, LOW);    // ...and let go
+  digitalWrite(MODEM_POWER_KEY_PIN, LOW);    // ...and let go
 
   for (int i = 0; i < 20; i++) {   // wait up to ~30 s for it to boot
     if (isOk(sendAT("AT", 1000))) return;
@@ -63,9 +63,9 @@ bool cellularConnect() {
   Serial.print("Joining network");
   bool joined = false;
   for (int i = 0; i < 90 && !joined; i++) {
-    String reg = sendAT("AT+CEREG?");
+    String registration = sendAT("AT+CEREG?");
     // ",1" = home network, ",5" = roaming (normal for Hologram)
-    joined = reg.indexOf(",1") >= 0 || reg.indexOf(",5") >= 0;
+    joined = registration.indexOf(",1") >= 0 || registration.indexOf(",5") >= 0;
     if (!joined) { Serial.print("."); delay(2000); }
   }
   Serial.println(joined ? " joined" : " failed");
@@ -77,9 +77,9 @@ bool cellularConnect() {
   // 4. Open the data connection and show the IP the network gave us
   sendAT("AT+CNACT=1,\"hologram\"", 10000);
   delay(3000);
-  String ip = sendAT("AT+CNACT?");
-  Serial.println("Data: " + ip);                     // +CNACT: 1,"10.x.x.x" = connected
-  return ip.indexOf("+CNACT: 1") >= 0;
+  String dataConnection = sendAT("AT+CNACT?");
+  Serial.println("Data: " + dataConnection);         // +CNACT: 1,"10.x.x.x" = connected
+  return dataConnection.indexOf("+CNACT: 1") >= 0;
 }
 
 // ---------- Certificates ----------
@@ -92,9 +92,9 @@ static bool saveFile(const char* name, const char* contents) {
   return waitFor("OK", 10000);
 }
 
-static bool saveCertificates(const char* rootCa, const char* cert, const char* key) {
+static bool saveCertificates(const char* rootCa, const char* certificate, const char* privateKey) {
   sendAT("AT+CFSINIT");
-  bool saved = saveFile("awsroot.pem", rootCa) && saveFile("device.crt", cert) && saveFile("device.key", key);
+  bool saved = saveFile("awsroot.pem", rootCa) && saveFile("device.crt", certificate) && saveFile("device.key", privateKey);
   sendAT("AT+CFSTERM");
   if (!saved) { Serial.println("Couldn't save the certificates on the modem"); return false; }
 
@@ -106,18 +106,18 @@ static bool saveCertificates(const char* rootCa, const char* cert, const char* k
 
 // ---------- MQTT ----------
 
-bool mqttConnect(const char* endpoint, const char* clientId, const char* rootCa, const char* cert, const char* key) {
+bool mqttConnect(const char* endpoint, const char* clientId, const char* rootCa, const char* certificate, const char* privateKey) {
   // 1. The certificates stay on the modem, so save them once, and again only if connecting fails
   static bool certificatesSaved = false;
-  if (!certificatesSaved && !saveCertificates(rootCa, cert, key)) return false;
+  if (!certificatesSaved && !saveCertificates(rootCa, certificate, privateKey)) return false;
 
   // 2. TLS settings. The modem keeps several TLS profiles ("contexts"), and which one MQTT reads
   //    depends on the firmware, so set all three: TLS 1.2 (AWS refuses older), skip the clock check, and SNI.
-  for (int ctx = 0; ctx <= 2; ctx++) {
-    String c = String(ctx);
-    sendAT("AT+CSSLCFG=\"sslversion\"," + c + ",3");
-    sendAT("AT+CSSLCFG=\"ignorertctime\"," + c + ",1");
-    sendAT("AT+CSSLCFG=\"sni\"," + c + ",\"" + String(endpoint) + "\"");
+  for (int i = 0; i <= 2; i++) {
+    String profile = String(i);
+    sendAT("AT+CSSLCFG=\"sslversion\"," + profile + ",3");
+    sendAT("AT+CSSLCFG=\"ignorertctime\"," + profile + ",1");
+    sendAT("AT+CSSLCFG=\"sni\"," + profile + ",\"" + String(endpoint) + "\"");
   }
 
   sendAT("AT+SMSSL=1,\"awsroot.pem\",\"device.crt\"");   // MQTT over TLS: trust Amazon's root CA, log in with this board's certificate

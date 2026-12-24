@@ -10,7 +10,7 @@ struct PidSpec {
   const char* name;                       // matches the API's Reading field
   const char* command;
   int byteCount;
-  bool slow;                              // read every SLOW_MS instead of every pass
+  bool isSlow;                            // read every SLOW_READ_INTERVAL_MS instead of every pass
   float (*decode)(const uint8_t* bytes);
 };
 

@@ -7,7 +7,7 @@ void gpsOn() {
   sendAT("AT+CGNSPWR=1");
 }
 
-bool GpsFix::isMoving() const { return speedMph > GPS_MOVING_MPH; }
+bool GpsFix::isMoving() const { return speedMph > GPS_MOVING_SPEED_MPH; }
 
 // The modem answers:
 //   +CGNSINF: 1,1,20261204203800.000,27.767600,-82.640300,12.3,45.6,...

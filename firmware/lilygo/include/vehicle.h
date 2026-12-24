@@ -5,7 +5,7 @@
 const int MAX_FAULT_CODES = 8;
 
 // What we know about the car right now.
-struct Car {
+struct Vehicle {
   bool reachable = false;      // is the OBD adapter answering?
   float values[PID_COUNT];     // one per PIDS row. NAN = not known right now
   String faultCodes[MAX_FAULT_CODES];
@@ -16,4 +16,4 @@ struct Car {
 };
 
 // Call every pass. Reconnects to the adapter when needed, then reads whatever is due.
-void updateCar(Car& car);
+void updateVehicle(Vehicle& vehicle);

@@ -14,7 +14,7 @@ String sendAT(const String& command, uint32_t timeoutMs = 2000);
 bool cellularConnect();
 
 // Connect to AWS IoT Core over MQTT with this board's certificate. Call after cellularConnect().
-bool mqttConnect(const char* endpoint, const char* clientId, const char* rootCa, const char* cert, const char* key);
+bool mqttConnect(const char* endpoint, const char* clientId, const char* rootCa, const char* certificate, const char* privateKey);
 
 // Publish one message on an open MQTT connection.
 bool mqttPublish(const char* topic, const String& message);

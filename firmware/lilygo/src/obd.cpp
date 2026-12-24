@@ -1,7 +1,7 @@
-#include "elm.h"
+#include "adapter.h"
 #include "obd.h"
 
-// ---------- Talking to the car ----------
+// ---------- Asking the car ----------
 
 // Turn reply text like " 2A 0F" into bytes. Long replies are split over lines, with labels like "1:" to skip.
 // Short ones (oneLine) never are, so there anything unexpected ends the data.
@@ -25,7 +25,7 @@ static int ask(const char* command, uint8_t* data, int maxBytes, bool oneLine, u
   String header = String(" 4") + command[1];
   if (strlen(command) > 2) header += String(" ") + (command + 2);
 
-  String reply = " " + sendCommand(command, timeoutMs) + " ";
+  String reply = " " + sendToAdapter(command, timeoutMs) + " ";
   int start = reply.indexOf(header + " ");
   if (start < 0) return 0;                   // NO DATA, an error, or the car doesn't support it
   return parseBytes(reply.c_str() + start + header.length(), data, maxBytes, oneLine);
@@ -34,14 +34,14 @@ static int ask(const char* command, uint8_t* data, int maxBytes, bool oneLine, u
 // ---------- Live values ----------
 
 const PidSpec PIDS[PID_COUNT] = {
-  {"rpm",           "010C", 2, false, [](const uint8_t* b) { return (float)((b[0] * 256 + b[1]) / 4); }},
-  {"speed_mph",     "010D", 1, false, [](const uint8_t* b) { return b[0] * 0.621371f; }},
-  {"coolant_c",     "0105", 1, false, [](const uint8_t* b) { return b[0] - 40.0f; }},
-  {"fuel_pct",      "012F", 1, true,  [](const uint8_t* b) { return b[0] * 100.0f / 255; }},
-  {"fuel_rate_gph", "019D", 4, false, [](const uint8_t* b) { return (b[2] * 256 + b[3]) * 0.02f * 3600 / 2800; }},
-  {"battery_v",     "0142", 2, true,  [](const uint8_t* b) { return (b[0] * 256 + b[1]) / 1000.0f; }},
-  {"odometer_mi",   "01A6", 4, true,  [](const uint8_t* b) {
-      uint32_t tenthsOfKm = ((uint32_t)b[0] << 24) | ((uint32_t)b[1] << 16) | (b[2] << 8) | b[3];
+  {"rpm",           "010C", 2, false, [](const uint8_t* bytes) { return (float)((bytes[0] * 256 + bytes[1]) / 4); }},
+  {"speed_mph",     "010D", 1, false, [](const uint8_t* bytes) { return bytes[0] * 0.621371f; }},
+  {"coolant_c",     "0105", 1, false, [](const uint8_t* bytes) { return bytes[0] - 40.0f; }},
+  {"fuel_pct",      "012F", 1, true,  [](const uint8_t* bytes) { return bytes[0] * 100.0f / 255; }},
+  {"fuel_rate_gph", "019D", 4, false, [](const uint8_t* bytes) { return (bytes[2] * 256 + bytes[3]) * 0.02f * 3600 / 2800; }},
+  {"battery_v",     "0142", 2, true,  [](const uint8_t* bytes) { return (bytes[0] * 256 + bytes[1]) / 1000.0f; }},
+  {"odometer_mi",   "01A6", 4, true,  [](const uint8_t* bytes) {
+      uint32_t tenthsOfKm = ((uint32_t)bytes[0] << 24) | ((uint32_t)bytes[1] << 16) | (bytes[2] << 8) | bytes[3];
       return tenthsOfKm / 10.0f * 0.621371f; }},
 };
 
