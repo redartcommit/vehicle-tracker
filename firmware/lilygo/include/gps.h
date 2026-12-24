@@ -4,15 +4,17 @@
 // GPS from the SIM7000G modem.
 
 struct GpsFix {
-  bool valid;
-  double lat;
-  double lon;
-  float speedMph;
-  String ts;   // UTC, ISO 8601, like the API's ts: 2026-12-04T20:38:00Z
+  bool valid = false;
+  double lat = 0;
+  double lon = 0;
+  float speedMph = 0;
+  String time;   // UTC, like 2026-12-04T20:38:00Z
+
+  bool isMoving() const;
 };
 
-// Power the GPS antenna and start the GPS engine. Call after modemPowerOn().
+// Call after modemPowerOn().
 void gpsOn();
 
-// Ask for the latest fix. valid = false until the GPS has one.
+// valid = false until the GPS has a fix.
 GpsFix readGps();

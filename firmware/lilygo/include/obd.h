@@ -1,28 +1,27 @@
 #pragma once
 #include <Arduino.h>
 
-// Reading the car: live data (mode 01), fault codes (03/07) and VIN (09).
+// Reading the car over OBD-II: live values (mode 01), fault codes (mode 03/07) and VIN (mode 09).
 
-// One row per reading. Names and units match the API's Reading fields.
+// The live values, in the same order as the PIDS table.
+enum { RPM, SPEED_MPH, COOLANT_C, FUEL_PCT, FUEL_RATE_GPH, BATTERY_V, ODOMETER_MI, PID_COUNT };
+
 struct PidSpec {
-  const char* name;
-  const char* pid;
-  int bytes;
-  bool slow;                                 // true = read every SLOW_MS, not every pass
-  float (*decode)(const uint8_t* b);         // the formula to turn the raw bytes into a float
+  const char* name;                       // matches the API's Reading field
+  const char* command;
+  int byteCount;
+  bool slow;                              // read every SLOW_MS instead of every pass
+  float (*decode)(const uint8_t* bytes);
 };
 
-extern const PidSpec PIDS[];   // the table, in obd.cpp
-extern const int PID_COUNT;    // how many rows it has
+extern const PidSpec PIDS[PID_COUNT];
 
-// Read any row from the table. NAN = no valid answer.
-float readValue(const PidSpec& p);
+// NAN = the car didn't answer.
+float readValue(const PidSpec& pid);
 
-// Pull every fault code out of a mode 03/07 reply. Returns how many it found.
-int parseDtcs(const String& reply, const char* mode, String* out, int maxCodes);
+// Codes the car has stored (the check engine light), and ones it has seen but not confirmed. Both return how many.
+int readStoredCodes(String* codes, int maxCodes);
+int readPendingCodes(String* codes, int maxCodes);
 
-// "03" = stored codes (check engine light), "07" = pending codes.
-int readDtcs(const char* mode, String* out, int maxCodes);
-
-// Read the 17-character VIN. Returns "" if the car doesn't answer.
+// "" = the car didn't answer.
 String readVin();

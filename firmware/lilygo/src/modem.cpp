@@ -3,25 +3,38 @@
 
 static HardwareSerial& modem = Serial1;   // the serial line wired to the modem
 
-// Send an AT command and read until the modem says OK or ERROR.
-String sendAT(const String& cmd, uint32_t timeoutMs) {
-  while (modem.available()) modem.read();   // clear old bytes
-  modem.print(cmd + "\r\n");
+// ---------- Talking to the modem ----------
+
+// Read until `text` or an ERROR shows up, or time runs out. Returns everything read.
+static String readUntil(const char* text, uint32_t timeoutMs) {
   String reply;
   uint32_t start = millis();
   while (millis() - start < timeoutMs) {
+    if (!modem.available()) { delay(1); continue; }   // rest instead of spinning: it saves battery
     while (modem.available()) reply += (char)modem.read();
-    if (reply.indexOf("OK") >= 0 || reply.indexOf("ERROR") >= 0) break;
+    if (reply.indexOf(text) >= 0 || reply.indexOf("ERROR") >= 0) break;
   }
+  return reply;
+}
+
+static bool waitFor(const char* text, uint32_t timeoutMs) { return readUntil(text, timeoutMs).indexOf(text) >= 0; }
+static bool isOk(const String& reply) { return reply.indexOf("OK") >= 0; }
+
+String sendAT(const String& command, uint32_t timeoutMs) {
+  while (modem.available()) modem.read();   // clear old bytes
+  modem.print(command + "\r\n");
+  String reply = readUntil("OK", timeoutMs);
   reply.trim();
   return reply;
 }
+
+// ---------- Power and network ----------
 
 // Turn the modem on. If it already answers (still on from before a re-flash),
 // skip the power key, because pressing it again would turn it OFF.
 void modemPowerOn() {
   modem.begin(115200, SERIAL_8N1, MODEM_RX, MODEM_TX);
-  if (sendAT("AT", 1000).indexOf("OK") >= 0) return;   // already on
+  if (isOk(sendAT("AT", 1000))) return;   // already on
 
   pinMode(MODEM_PWR, OUTPUT);
   digitalWrite(MODEM_PWR, HIGH);   // press the power key...
@@ -29,7 +42,7 @@ void modemPowerOn() {
   digitalWrite(MODEM_PWR, LOW);    // ...and let go
 
   for (int i = 0; i < 20; i++) {   // wait up to ~30 s for it to boot
-    if (sendAT("AT", 1000).indexOf("OK") >= 0) return;
+    if (isOk(sendAT("AT", 1000))) return;
     delay(500);
   }
   Serial.println("Modem not responding");
@@ -69,48 +82,34 @@ bool cellularConnect() {
   return ip.indexOf("+CNACT: 1") >= 0;
 }
 
-// Read from the modem until `text` shows up or time runs out. Returns everything read.
-static String waitFor(const char* text, uint32_t timeoutMs) {
-  String got;
-  uint32_t start = millis();
-  while (millis() - start < timeoutMs) {
-    while (modem.available()) got += (char)modem.read();
-    if (got.indexOf(text) >= 0 || got.indexOf("ERROR") >= 0) break;
-  }
-  return got;
+// ---------- Certificates ----------
+
+// Save text as a file on the modem. Only works between AT+CFSINIT and AT+CFSTERM.
+static bool saveFile(const char* name, const char* contents) {
+  modem.print(String("AT+CFSWFILE=3,\"") + name + "\",0," + String(strlen(contents)) + ",10000\r\n");
+  if (!waitFor("DOWNLOAD", 5000)) return false;
+  modem.print(contents);
+  return waitFor("OK", 10000);
 }
 
-bool modemLoadCaCert(const char* pem) {
-  // Write the certificate into the modem's file system
+static bool saveCertificates(const char* rootCa, const char* cert, const char* key) {
   sendAT("AT+CFSINIT");
-  modem.print("AT+CFSWFILE=3,\"awsroot.pem\",0," + String(strlen(pem)) + ",10000\r\n");
-  if (waitFor("DOWNLOAD", 5000).indexOf("DOWNLOAD") < 0) { sendAT("AT+CFSTERM"); return false; }
-  modem.print(pem);
-  bool written = waitFor("OK", 10000).indexOf("OK") >= 0;
+  bool saved = saveFile("awsroot.pem", rootCa) && saveFile("device.crt", cert) && saveFile("device.key", key);
   sendAT("AT+CFSTERM");
-  if (!written) return false;
+  if (!saved) { Serial.println("Couldn't save the certificates on the modem"); return false; }
 
-  // Turn it into a CA the modem's TLS can use
-  return sendAT("AT+CSSLCFG=\"convert\",2,\"awsroot.pem\"").indexOf("OK") >= 0;
-}
-
-
-
-// Write a text file into the modem's file system. Call between AT+CFSINIT and AT+CFSTERM.
-static bool writeFile(const char* name, const char* text) {
-  modem.print(String("AT+CFSWFILE=3,\"") + name + "\",0," + strlen(text) + ",10000\r\n");
-  if (waitFor("DOWNLOAD", 5000).indexOf("DOWNLOAD") < 0) return false;
-  modem.print(text);
-  return waitFor("OK", 10000).indexOf("OK") >= 0;
-}
-
-bool mqttConnect(const char* endpoint, const char* clientId, const char* cert, const char* key) {
-  // 1. Put this board's certificate and private key on the modem, and pair them up
-  sendAT("AT+CFSINIT");
-  bool saved = writeFile("device.crt", cert) && writeFile("device.key", key);
-  sendAT("AT+CFSTERM");
-  if (!saved) { Serial.println("Couldn't save the certificate on the modem"); return false; }
+  // Convert them into the form the modem's TLS uses: Amazon's root CA, then this board's certificate and key as a pair
+  if (!isOk(sendAT("AT+CSSLCFG=\"convert\",2,\"awsroot.pem\""))) { Serial.println("CA load FAILED"); return false; }
   Serial.println("Convert: " + sendAT("AT+CSSLCFG=\"convert\",1,\"device.crt\",\"device.key\""));
+  return true;
+}
+
+// ---------- MQTT ----------
+
+bool mqttConnect(const char* endpoint, const char* clientId, const char* rootCa, const char* cert, const char* key) {
+  // 1. The certificates stay on the modem, so save them once, and again only if connecting fails
+  static bool certificatesSaved = false;
+  if (!certificatesSaved && !saveCertificates(rootCa, cert, key)) return false;
 
   // 2. TLS settings. The modem keeps several TLS profiles ("contexts"), and which one MQTT reads
   //    depends on the firmware, so set all three: TLS 1.2 (AWS refuses older), skip the clock check, and SNI.
@@ -133,25 +132,26 @@ bool mqttConnect(const char* endpoint, const char* clientId, const char* cert, c
   // 4. Connect. The TLS handshake happens here, once, instead of on every send
   sendAT("AT+CMEE=2");                                  // spell out errors instead of a bare ERROR
   Serial.println("Firmware: " + sendAT("AT+CGMR"));     // modem firmware version, for troubleshooting
-  String r = sendAT("AT+SMCONN", 30000);
-  Serial.println("SMCONN: " + r);
-  return r.indexOf("OK") >= 0;
+  String reply = sendAT("AT+SMCONN", 30000);
+  Serial.println("SMCONN: " + reply);
+  certificatesSaved = isOk(reply);
+  return isOk(reply);
 }
 
 bool mqttPublish(const char* topic, const String& message) {
   // QoS 1: AWS acknowledges each message
   modem.print("AT+SMPUB=\"" + String(topic) + "\"," + message.length() + ",1,0\r\n");
-  if (waitFor(">", 5000).indexOf(">") < 0) { Serial.println("SMPUB: no prompt"); return false; }   // the modem asks for the message
+  if (!waitFor(">", 5000)) { Serial.println("SMPUB: no prompt"); return false; }   // the modem asks for the message
   modem.print(message);
-  String r = waitFor("OK", 10000);
-  if (r.indexOf("OK") < 0) { Serial.println("SMPUB failed: " + r); return false; }
-  return true;
+  String reply = readUntil("OK", 10000);
+  if (!isOk(reply)) Serial.println("SMPUB failed: " + reply);
+  return isOk(reply);
 }
 
 bool mqttReconnect() {
   // The certificate, TLS settings and address from mqttConnect() are still on the modem
   sendAT("AT+SMDISC");
-  String r = sendAT("AT+SMCONN", 30000);
-  if (r.indexOf("OK") < 0) Serial.println("SMCONN: " + r);
-  return r.indexOf("OK") >= 0;
+  String reply = sendAT("AT+SMCONN", 30000);
+  if (!isOk(reply)) Serial.println("SMCONN: " + reply);
+  return isOk(reply);
 }

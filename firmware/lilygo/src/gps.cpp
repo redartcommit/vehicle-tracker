@@ -1,38 +1,35 @@
+#include "config.h"
 #include "modem.h"
 #include "gps.h"
 
 void gpsOn() {
   sendAT("AT+SGPIO=0,4,1,1");   // power the GPS antenna (LilyGO board wiring)
-  sendAT("AT+CGNSPWR=1");       // turn on the GPS engine
+  sendAT("AT+CGNSPWR=1");
 }
 
-// The reply looks like:
+bool GpsFix::isMoving() const { return speedMph > GPS_MOVING_MPH; }
+
+// The modem answers:
 //   +CGNSINF: 1,1,20261204203800.000,27.767600,-82.640300,12.3,45.6,...
-//             run,fix,UTC time,       lat,      lon,      altitude,km/h,...
+//             on,fix,UTC time,       lat,      lon,       altitude,km/h,...
 GpsFix readGps() {
-  GpsFix fix = {false, 0, 0, 0, ""};
+  GpsFix gps;
   String reply = sendAT("AT+CGNSINF");
-  int i = reply.indexOf("+CGNSINF: ");
-  if (i < 0) return fix;
-  String data = reply.substring(i + 10);
+  int start = reply.indexOf("+CGNSINF: ");
+  if (start < 0) return gps;
 
-  // Split the first 5 comma-separated fields
-  String field[7];
-  for (int k = 0; k < 7; k++) {
-    int comma = data.indexOf(',');
-    if (comma < 0) return fix;
-    field[k] = data.substring(0, comma);
-    data = data.substring(comma + 1);
-  }
-  if (field[1] != "1") return fix;   // no fix yet
+  int hasFix = 0;
+  char digits[15] = "";   // 20261204203800
+  float kmh = 0;
+  int found = sscanf(reply.c_str() + start, "+CGNSINF: %*d,%d,%14[0-9].%*[0-9],%lf,%lf,%*f,%f",
+                     &hasFix, digits, &gps.lat, &gps.lon, &kmh);
+  if (found < 4 || hasFix != 1) return gps;
 
-  // "20261204203800.000" -> "2026-12-04T20:38:00Z"
-  String t = field[2];
-  fix.ts = t.substring(0, 4) + "-" + t.substring(4, 6) + "-" + t.substring(6, 8) + "T" +
-           t.substring(8, 10) + ":" + t.substring(10, 12) + ":" + t.substring(12, 14) + "Z";
-  fix.lat = field[3].toDouble();
-  fix.lon = field[4].toDouble();
-  fix.speedMph = field[6].toFloat() * 0.621371f;   // the modem gives km/h
-  fix.valid = true;
-  return fix;
+  char time[21];
+  snprintf(time, sizeof(time), "%.4s-%.2s-%.2sT%.2s:%.2s:%.2sZ",
+           digits, digits + 4, digits + 6, digits + 8, digits + 10, digits + 12);
+  gps.time = time;
+  gps.speedMph = kmh * 0.621371f;
+  gps.valid = true;
+  return gps;
 }

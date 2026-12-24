@@ -1,67 +1,70 @@
 #include <ArduinoJson.h>
 #include "config.h"
-#include "secrets.h"   // DEVICE_ID (made by provision_device.py)
-#include "obd.h"
+#include "secrets.h"
 #include "modem.h"
 #include "uplink.h"
-extern String vin;   // read once at startup in main.cpp
 
-// ---------- Waiting list ----------
-// Readings wait here until AWS has them, so a dead zone doesn't lose data.
+static const char TOPIC[] = "sammy/" DEVICE_ID "/readings";   // the only topic AWS lets this board publish to
 
-static const int MAX_BACKLOG = 100;   // 5 minutes of driving at one every 3 s; when full, the oldest goes
-static const int PER_PASS = 5;        // publish at most this many per loop pass, so catching up never stalls the car readings
-static String backlog[MAX_BACKLOG];
-static int backlogCount = 0;
+// ---------- The waiting list ----------
+// A ring: the oldest reading is at `oldest`, and new ones go after the last, wrapping around at the end.
 
-// Remove the n oldest readings (they've been sent).
-static void dropOldest(int n) {
-  for (int i = n; i < backlogCount; i++) backlog[i - n] = backlog[i];
-  backlogCount -= n;
+static const int MAX_WAITING = 100;     // under 2 minutes of driving. When it's full, the oldest reading goes
+static const int MAX_PER_PASS = 5;      // so catching up never holds up reading the car
+static String waiting[MAX_WAITING];
+static int oldest = 0;
+static int waitingCount = 0;
+
+static void removeOldest() {
+  waiting[oldest] = String();
+  oldest = (oldest + 1) % MAX_WAITING;
+  waitingCount--;
 }
 
-// Add a reading to the waiting list. If it's full, drop the oldest.
-static void addToBacklog(const String& reading) {
-  if (backlogCount == MAX_BACKLOG) dropOldest(1);
-  backlog[backlogCount++] = reading;
-}
+// ---------- Readings ----------
 
-// ---------- Sending ----------
-
-void queueReading(const GpsFix& gps, const float* values, const String* faults, int faultCount, bool carLink, float batteryV) {
-  // Build the JSON reading, the same shape the API's Reading model checks
-  JsonDocument doc;
-  doc["device_id"] = DEVICE_ID;
-  doc["ts"] = gps.ts;
-  doc["lat"] = gps.lat;
-  doc["lon"] = gps.lon;
+// The API's Reading model checks this shape.
+static String toJson(const Car& car, const GpsFix& gps, float trackerBatteryVolts) {
+  JsonDocument reading;
+  reading["device_id"] = DEVICE_ID;
+  reading["ts"] = gps.time;
+  reading["lat"] = gps.lat;
+  reading["lon"] = gps.lon;
   for (int i = 0; i < PID_COUNT; i++) {
-    if (isnan(values[i])) doc[PIDS[i].name] = nullptr;
-    else doc[PIDS[i].name] = values[i];
+    if (isnan(car.values[i])) reading[PIDS[i].name] = nullptr;
+    else reading[PIDS[i].name] = car.values[i];
   }
-  JsonArray codes = doc["fault_codes"].to<JsonArray>();
-  for (int i = 0; i < faultCount; i++) codes.add(faults[i]);
-  doc["car_link"] = carLink;
-  if (!carLink && gps.speedMph > GPS_MOVING_MPH) doc["speed_mph"] = gps.speedMph;   // the car can't say how fast it's going, but GPS can
-  doc["on_battery"] = !isnan(batteryV);
-  if (!isnan(batteryV)) doc["tracker_battery_v"] = round(batteryV * 100) / 100;
-  if (vin.length() == 17) doc["vin"] = vin;   // only send a complete VIN
+  JsonArray faultCodes = reading["fault_codes"].to<JsonArray>();
+  for (int i = 0; i < car.faultCount; i++) faultCodes.add(car.faultCodes[i]);
 
-  String reading;
-  serializeJson(doc, reading);
-  addToBacklog(reading);
+  reading["car_link"] = car.reachable;
+  if (!car.reachable && gps.isMoving()) reading["speed_mph"] = gps.speedMph;
+
+  bool onBattery = !isnan(trackerBatteryVolts);
+  reading["on_battery"] = onBattery;
+  if (onBattery) reading["tracker_battery_v"] = round(trackerBatteryVolts * 100) / 100;
+  if (car.vin.length()) reading["vin"] = car.vin;
+
+  String json;
+  serializeJson(reading, json);
+  return json;
+}
+
+void queueReading(const Car& car, const GpsFix& gps, float trackerBatteryVolts) {
+  if (waitingCount == MAX_WAITING) removeOldest();
+  waiting[(oldest + waitingCount) % MAX_WAITING] = toJson(car, gps, trackerBatteryVolts);
+  waitingCount++;
 }
 
 bool sendWaiting() {
-  if (backlogCount == 0) return true;
+  if (waitingCount == 0) return true;
 
-  // One message per reading. The policy only lets this board publish on its own topic.
-  String topic = String("sammy/") + DEVICE_ID + "/readings";
-  int want = min(backlogCount, PER_PASS);
+  bool connected = true;
   int sent = 0;
-  while (sent < want && mqttPublish(topic.c_str(), backlog[sent])) sent++;
-
-  dropOldest(sent);
-  Serial.printf("MQTT: sent %d, %d waiting\n", sent, backlogCount);
-  return sent == want;   // stopped early = a publish failed
+  while (connected && waitingCount > 0 && sent < MAX_PER_PASS) {
+    connected = mqttPublish(TOPIC, waiting[oldest]);
+    if (connected) { removeOldest(); sent++; }
+  }
+  Serial.printf("MQTT: sent %d, %d waiting\n", sent, waitingCount);
+  return connected;
 }

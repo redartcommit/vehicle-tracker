@@ -1,6 +1,7 @@
 #include <WiFi.h>
 #include <NimBLEDevice.h>
 #include "config.h"
+#include "secrets_wifi.h"
 #include "elm.h"
 
 static int missed = 0;   // replies in a row that came back empty
@@ -8,6 +9,14 @@ static int missed = 0;   // replies in a row that came back empty
 // ---------- WiFi link (emulator at the desk) ----------
 
 static WiFiClient elm;
+
+void elmBegin() {
+  if (ELM_USE_BLE) return;
+  WiFi.begin(WIFI_SSID, WIFI_PASS);
+  Serial.print("Connecting to WiFi");
+  while (WiFi.status() != WL_CONNECTED) { delay(500); Serial.print("."); }
+  Serial.println("\nWiFi connected: " + WiFi.localIP().toString());
+}
 
 // ---------- BLE link (real adapter in the car) ----------
 // Service FFF0: we write commands to FFF2, replies arrive as notifications on FFF1.
@@ -84,7 +93,7 @@ static void linkWrite(const String& s) {
   bleWrite->writeValue((const uint8_t*)s.c_str(), s.length(), false);
 }
 
-// ---------- Talking to the ELM327 (same as before, on top of the link) ----------
+// ---------- Talking to the ELM327 ----------
 
 // One try at connecting: open the link, and make sure the ELM327 actually answers.
 static bool elmConnect() {
@@ -123,11 +132,10 @@ String sendCommand(const String& cmd, uint32_t timeoutMs) {
   String reply;
   uint32_t start = millis();
   while (millis() - start < timeoutMs) {
-    if (linkAvailable()) {
-      char c = linkRead();
-      if (c == '>') break;                         // reply finished
-      reply += (c == '\r' || c == '\n') ? ' ' : c;
-    }
+    if (!linkAvailable()) { delay(1); continue; }   // rest instead of spinning: it saves battery
+    char c = linkRead();
+    if (c == '>') break;                            // reply finished
+    reply += (c == '\r' || c == '\n') ? ' ' : c;
   }
   reply.trim();
   missed = reply.length() ? 0 : missed + 1;   // count empty replies in a row

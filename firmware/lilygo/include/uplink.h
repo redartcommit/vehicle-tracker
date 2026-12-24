@@ -1,14 +1,10 @@
 #pragma once
-#include <Arduino.h>
+#include "car.h"
 #include "gps.h"
 
-// Readings go to AWS IoT Core over MQTT, on sammy/<device>/readings.
-// queueReading adds one to the waiting list; sendWaiting publishes them, oldest first.
+// Readings go to AWS IoT Core over MQTT. They wait in a list until AWS has them, so a dead zone doesn't lose data.
 
-// Build one reading and add it to the waiting list.
-// values[] lines up with the PIDS table. carLink = is the OBD adapter answering? batteryV = the board's own battery.
-void queueReading(const GpsFix& gps, const float* values, const String* faults, int faultCount, bool carLink, float batteryV);
+void queueReading(const Car& car, const GpsFix& gps, float trackerBatteryVolts);
 
-// Publish a few waiting readings. Returns false if a publish failed (the connection is down).
-// Anything not sent stays in the list for next time.
+// Publish a few waiting readings, oldest first. False = the connection is down; what wasn't sent stays in the list.
 bool sendWaiting();
