@@ -4,7 +4,7 @@ version = "0.1.0"
 description = "MCP server that lets AI assistants like Claude query a DIY vehicle tracker's live location and engine fault codes"
 readme = "README.md"
 authors = [
-    { name = "mike", email = "mikeewarr@icloud.com" }
+    { name = "mike" }
 ]
 requires-python = ">=3.14"
 dependencies = [

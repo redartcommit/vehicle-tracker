@@ -6,7 +6,7 @@ import pytest
 from mcp.server.mcpserver.exceptions import ToolError
 
 from vehicle_tracker_mcp import api_client
-from vehicle_tracker_mcp.tracker import mcp
+from vehicle_tracker_mcp.tools import mcp
 
 
 @pytest.fixture

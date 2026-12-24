@@ -14,7 +14,7 @@ ERROR_MESSAGES = {
     422: "That request wasn't valid. For usage, ask for between 1 and 90 days.",
 }
 
-# remote_app.py sets this for each request. Passing it on lets the API decide what this person may see.
+# server.py sets this for each request. Passing it on lets the API decide what this person may see.
 caller_token: ContextVar[str | None] = ContextVar("caller_token", default=None)
 
 # Shared by every tool call, because setting up a new secure client each time is slow.
