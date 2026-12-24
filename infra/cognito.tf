@@ -10,11 +10,11 @@ variable "login_domain_prefix" {
 resource "aws_cognito_user_pool" "people" {
   name = "${local.project}-users"
 
-  username_attributes      = ["email"]   # people sign in with their email
+  username_attributes      = ["email"] # people sign in with their email
   auto_verified_attributes = ["email"]
 
   admin_create_user_config {
-    allow_admin_create_user_only = true   # no public sign-up: an admin adds each person
+    allow_admin_create_user_only = true # no public sign-up: an admin adds each person
 
     # The email Cognito sends when an admin invites someone. {username} and {####} are filled in by Cognito.
     invite_message_template {
@@ -41,7 +41,7 @@ resource "aws_cognito_user_pool" "people" {
 
   account_recovery_setting {
     recovery_mechanism {
-      name     = "verified_email"   # forgot password = a code by email
+      name     = "verified_email" # forgot password = a code by email
       priority = 1
     }
   }
@@ -60,36 +60,6 @@ resource "aws_cognito_user_group" "admins" {
   description  = "Can see every vehicle"
 }
 
-# The dashboard's app client. A web page can't keep a secret, so there's none:
-# it signs in with the authorization code flow plus PKCE.
-resource "aws_cognito_user_pool_client" "dashboard" {
-  name         = "dashboard"
-  user_pool_id = aws_cognito_user_pool.people.id
-
-  generate_secret                      = false
-  allowed_oauth_flows_user_pool_client = true
-  allowed_oauth_flows                  = ["code"]
-  allowed_oauth_scopes                 = ["openid", "email", "profile"]
-  supported_identity_providers         = ["COGNITO"]
-  explicit_auth_flows                  = ["ALLOW_REFRESH_TOKEN_AUTH"]
-
-  # Where Cognito may send people back after sign-in: the live dashboard and local testing.
-  callback_urls = ["${var.dashboard_url}/", "http://localhost:8000/"]
-  logout_urls   = ["${var.dashboard_url}/", "http://localhost:8000/"]
-
-  access_token_validity  = 60   # the pass the API checks: one hour
-  id_token_validity      = 60
-  refresh_token_validity = 30   # stay signed in for 30 days
-  token_validity_units {
-    access_token  = "minutes"
-    id_token      = "minutes"
-    refresh_token = "days"
-  }
-
-  enable_token_revocation       = true
-  prevent_user_existence_errors = "ENABLED"   # a wrong email gets the same error as a wrong password
-}
-
 # The MCP server, described to Cognito as something tokens can be issued for.
 # Its identifier is the server's exact address, so a token made for it can't be replayed at another server.
 resource "aws_cognito_resource_server" "mcp" {
@@ -103,24 +73,47 @@ resource "aws_cognito_resource_server" "mcp" {
   }
 }
 
-# Claude's app client. Like the dashboard it can't keep a secret, so it uses the code flow plus PKCE.
-resource "aws_cognito_user_pool_client" "claude" {
-  name         = "claude"
+# The apps people sign in from. Neither can keep a secret, so there's none:
+# both sign in with the authorization code flow plus PKCE.
+locals {
+  apps = {
+    dashboard = {
+      scopes    = ["openid", "email", "profile"]
+      callbacks = [for origin in local.dashboard_origins : "${origin}/"] # where people land after signing in
+      logouts   = [for origin in local.dashboard_origins : "${origin}/"]
+    }
+    claude = {
+      scopes    = ["openid", "${aws_cognito_resource_server.mcp.identifier}/read"]
+      callbacks = ["https://claude.ai/api/mcp/auth_callback", "https://claude.com/api/mcp/auth_callback"]
+      logouts   = []
+    }
+  }
+
+  cognito_issuer = "https://${aws_cognito_user_pool.people.endpoint}" # the API trusts tokens from here
+
+  dashboard_sign_in = { # for the Lambdas that accept only the dashboard's sign-ins
+    COGNITO_ISSUER     = local.cognito_issuer
+    COGNITO_CLIENT_IDS = aws_cognito_user_pool_client.app["dashboard"].id
+  }
+}
+
+resource "aws_cognito_user_pool_client" "app" {
+  for_each     = local.apps
+  name         = each.key
   user_pool_id = aws_cognito_user_pool.people.id
 
   generate_secret                      = false
   allowed_oauth_flows_user_pool_client = true
   allowed_oauth_flows                  = ["code"]
-  allowed_oauth_scopes                 = ["openid", "${aws_cognito_resource_server.mcp.identifier}/read"]
+  allowed_oauth_scopes                 = each.value.scopes
+  callback_urls                        = each.value.callbacks
+  logout_urls                          = each.value.logouts
   supported_identity_providers         = ["COGNITO"]
   explicit_auth_flows                  = ["ALLOW_REFRESH_TOKEN_AUTH"]
 
-  # Where Cognito sends people back after sign-in: Claude's own callback address.
-  callback_urls = ["https://claude.ai/api/mcp/auth_callback", "https://claude.com/api/mcp/auth_callback"]
-
-  access_token_validity  = 60
+  access_token_validity  = 60 # the pass the API checks: one hour
   id_token_validity      = 60
-  refresh_token_validity = 30
+  refresh_token_validity = 30 # stay signed in for 30 days
   token_validity_units {
     access_token  = "minutes"
     id_token      = "minutes"
@@ -128,7 +121,7 @@ resource "aws_cognito_user_pool_client" "claude" {
   }
 
   enable_token_revocation       = true
-  prevent_user_existence_errors = "ENABLED"
+  prevent_user_existence_errors = "ENABLED" # a wrong email gets the same error as a wrong password
 }
 
 output "cognito_user_pool_id" {
@@ -136,7 +129,7 @@ output "cognito_user_pool_id" {
 }
 
 output "cognito_issuer" {
-  value = "https://${aws_cognito_user_pool.people.endpoint}"   # the API trusts tokens from here
+  value = local.cognito_issuer
 }
 
 output "cognito_login_url" {
@@ -144,9 +137,9 @@ output "cognito_login_url" {
 }
 
 output "cognito_dashboard_client_id" {
-  value = aws_cognito_user_pool_client.dashboard.id
+  value = aws_cognito_user_pool_client.app["dashboard"].id
 }
 
 output "cognito_claude_client_id" {
-  value = aws_cognito_user_pool_client.claude.id   # pasted into the connector's Advanced settings
+  value = aws_cognito_user_pool_client.app["claude"].id # pasted into the connector's Advanced settings
 }

@@ -5,13 +5,8 @@
 data "aws_caller_identity" "me" {}
 
 locals {
-  iot_arn = "arn:aws:iot:us-east-1:${data.aws_caller_identity.me.account_id}"
-}
-
-# The policy was first made by hand for the bench test, so bring it under Terraform instead of making a second one.
-import {
-  to = aws_iot_policy.device
-  id = "sammy-iot"
+  iot_arn   = "arn:aws:iot:us-east-1:${data.aws_caller_identity.me.account_id}"
+  live_push = { IOT_ENDPOINT = data.aws_iot_endpoint.data.endpoint_address } # for the Lambdas that push to dashboards
 }
 
 # One policy for every device: each may connect only as its own Thing and publish only to its own topic.
@@ -36,70 +31,38 @@ resource "aws_iot_policy" "device" {
   })
 }
 
-# The Lambda that saves each MQTT reading. Same code bundle as the API, its own role.
-resource "aws_cloudwatch_log_group" "iot_ingest" {
-  name              = "/aws/lambda/${local.project}-iot-ingest"
-  retention_in_days = 14
-}
+# The Lambda that saves each MQTT reading: the only code that writes readings.
+module "iot_ingest" {
+  source      = "./modules/lambda"
+  project     = local.project
+  name        = "iot-ingest"
+  role_name   = "ingest"
+  handler     = "app.iot.handler"
+  bundle      = data.archive_file.lambda
+  timeout     = 10
+  memory      = 256
+  environment = merge(local.tables, local.live_push)
 
-# The ingest Lambda gets its own role: it's the only code that writes readings or moves trackers.
-resource "aws_iam_role" "ingest" {
-  name               = "${local.project}-ingest"
-  assume_role_policy = data.aws_iam_policy_document.assume.json
-}
+  permissions = [
+    { # save readings, look up the one before
+      actions   = ["dynamodb:PutItem", "dynamodb:BatchWriteItem", "dynamodb:Query"]
+      resources = [aws_dynamodb_table.telematics.arn]
+    },
+    { # which vehicle is this tracker in?
+      actions   = ["dynamodb:GetItem", "dynamodb:UpdateItem"]
+      resources = [aws_dynamodb_table.devices.arn]
+    },
+    { # find a car by VIN, make or update it
+      actions   = ["dynamodb:GetItem", "dynamodb:UpdateItem", "dynamodb:Query"]
+      resources = [aws_dynamodb_table.vehicles.arn, "${aws_dynamodb_table.vehicles.arn}/index/by_vin"]
+    },
+    { # push each saved reading to dashboards watching that car
+      actions   = ["iot:Publish"]
+      resources = ["${local.iot_arn}:topic/live/*"]
+    },
+  ]
 
-resource "aws_iam_role_policy_attachment" "ingest_logs" {
-  role       = aws_iam_role.ingest.name
-  policy_arn = "arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole"
-}
-
-data "aws_iam_policy_document" "ingest" {
-  statement {
-    actions   = ["dynamodb:PutItem", "dynamodb:BatchWriteItem", "dynamodb:Query"] # save readings, look up the one before
-    resources = [aws_dynamodb_table.telematics.arn]
-  }
-  statement {
-    actions   = ["dynamodb:GetItem", "dynamodb:UpdateItem"] # which vehicle is this tracker in?
-    resources = [aws_dynamodb_table.devices.arn]
-  }
-  statement {
-    actions   = ["dynamodb:GetItem", "dynamodb:UpdateItem", "dynamodb:Query"] # find a car by VIN, make or update it
-    resources = [aws_dynamodb_table.vehicles.arn, "${aws_dynamodb_table.vehicles.arn}/index/by_vin"]
-  }
-  statement {
-    actions   = ["iot:Publish"] # push each saved reading to dashboards watching that car
-    resources = ["${local.iot_arn}:topic/live/*"]
-  }
-}
-
-resource "aws_iam_role_policy" "ingest" {
-  name   = "ingest-access"
-  role   = aws_iam_role.ingest.id
-  policy = data.aws_iam_policy_document.ingest.json
-}
-
-resource "aws_lambda_function" "iot_ingest" {
-  function_name    = "${local.project}-iot-ingest"
-  role             = aws_iam_role.ingest.arn
-  runtime          = "python3.12"
-  architectures    = ["arm64"]
-  handler          = "app.iot.handler"
-  filename         = data.archive_file.lambda.output_path
-  source_code_hash = data.archive_file.lambda.output_base64sha256
-  timeout          = 10
-  memory_size      = 256
-
-  environment {
-    variables = {
-      STORE_DB         = "dynamo"
-      TELEMATICS_TABLE = aws_dynamodb_table.telematics.name
-      DEVICES_TABLE    = aws_dynamodb_table.devices.name
-      VEHICLES_TABLE   = aws_dynamodb_table.vehicles.name
-      IOT_ENDPOINT     = data.aws_iot_endpoint.data.endpoint_address
-    }
-  }
-
-  depends_on = [aws_cloudwatch_log_group.iot_ingest, aws_iam_role_policy_attachment.ingest_logs]
+  called_by = { id = "AllowIoTRule", service = "iot", source_arn = aws_iot_topic_rule.readings.arn }
 }
 
 # The rule: every message on any car's readings topic goes to the Lambda.
@@ -111,17 +74,8 @@ resource "aws_iot_topic_rule" "readings" {
   sql_version = "2016-03-23"
 
   lambda {
-    function_arn = aws_lambda_function.iot_ingest.arn
+    function_arn = module.iot_ingest.arn
   }
-}
-
-# Let IoT Core run the Lambda, but only through this rule.
-resource "aws_lambda_permission" "iot" {
-  statement_id  = "AllowIoTRule"
-  action        = "lambda:InvokeFunction"
-  function_name = aws_lambda_function.iot_ingest.function_name
-  principal     = "iot.amazonaws.com"
-  source_arn    = aws_iot_topic_rule.readings.arn
 }
 
 # This account's IoT address, which the firmware connects to.

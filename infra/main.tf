@@ -10,8 +10,8 @@ provider "aws" {
   region = "us-east-1" # credentials come from AWS_PROFILE
 }
 
-locals {
-  project = "sammy-telemetry"
+variable "dashboard_url" {
+  type = string
 }
 
 variable "ticket_secret" {
@@ -22,6 +22,17 @@ variable "ticket_secret" {
 variable "sketchfab_token" {
   type      = string
   sensitive = true
+}
+
+locals {
+  project           = "sammy-telemetry"
+  dashboard_origins = [var.dashboard_url, "http://localhost:8000"] # the live dashboard and local testing
+
+  tables = { # every Lambda gets the table names; its permissions decide which ones it can use
+    TELEMATICS_TABLE = aws_dynamodb_table.telematics.name
+    VEHICLES_TABLE   = aws_dynamodb_table.vehicles.name
+    DEVICES_TABLE    = aws_dynamodb_table.devices.name
+  }
 }
 
 # ---------- Storage ----------
@@ -89,85 +100,49 @@ resource "aws_dynamodb_table" "devices" {
   }
 }
 
-# ---------- Permissions: what the Lambda may do ----------
-data "aws_iam_policy_document" "assume" {
-  statement {
-    actions = ["sts:AssumeRole"]
-    principals {
-      type        = "Service"
-      identifiers = ["lambda.amazonaws.com"]
-    }
-  }
-}
+# ---------- The API ----------
 
-resource "aws_iam_role" "lambda" {
-  name               = "${local.project}-lambda"
-  assume_role_policy = data.aws_iam_policy_document.assume.json
-}
-
-resource "aws_iam_role_policy_attachment" "logs" {
-  role       = aws_iam_role.lambda.name
-  policy_arn = "arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole"
-}
-
-data "aws_iam_policy_document" "dynamo" {
-  statement {
-    actions   = ["dynamodb:Query"] # the API only reads readings; the ingest Lambda writes them
-    resources = [aws_dynamodb_table.telematics.arn]
-  }
-  statement {
-    actions   = ["dynamodb:GetItem", "dynamodb:Query", "dynamodb:Scan"] # read owners; only the scripts and ingest write
-    resources = [aws_dynamodb_table.vehicles.arn, "${aws_dynamodb_table.vehicles.arn}/index/*"]
-  }
-  statement {
-    actions   = ["dynamodb:GetItem"] # is this car's tracker online?
-    resources = [aws_dynamodb_table.devices.arn]
-  }
-}
-
-resource "aws_iam_role_policy" "dynamo" {
-  name   = "dynamo-access"
-  role   = aws_iam_role.lambda.id
-  policy = data.aws_iam_policy_document.dynamo.json
-}
-
-# ---------- Compute ----------
+# One bundle of code, shared by every Lambda except the MCP server
 data "archive_file" "lambda" {
   type        = "zip"
   source_dir  = "${path.module}/../build/lambda"
   output_path = "${path.module}/../build/lambda.zip"
 }
 
-resource "aws_cloudwatch_log_group" "lambda" {
-  name              = "/aws/lambda/${local.project}-api"
-  retention_in_days = 14
-}
+module "api" {
+  source      = "./modules/lambda"
+  project     = local.project
+  name        = "api"
+  role_name   = "lambda"
+  policy_name = "dynamo-access"
+  handler     = "app.main.handler"
+  bundle      = data.archive_file.lambda
+  timeout     = 20
+  memory      = 512
 
-resource "aws_lambda_function" "api" {
-  function_name    = "${local.project}-api"
-  role             = aws_iam_role.lambda.arn
-  runtime          = "python3.12"
-  architectures    = ["arm64"]
-  handler          = "app.main.handler" # the Mangum line at the bottom of main.py
-  filename         = data.archive_file.lambda.output_path
-  source_code_hash = data.archive_file.lambda.output_base64sha256
-  timeout          = 20
-  memory_size      = 512
+  environment = merge(local.tables, {
+    TICKET_SECRET      = var.ticket_secret
+    SKETCHFAB_TOKEN    = var.sketchfab_token
+    COGNITO_ISSUER     = local.cognito_issuer
+    COGNITO_CLIENT_IDS = join(",", [for app in aws_cognito_user_pool_client.app : app.id])
+  })
 
-  environment {
-    variables = {
-      STORE_DB        = "dynamo"
-      TELEMATICS_TABLE = aws_dynamodb_table.telematics.name
-      VEHICLES_TABLE  = aws_dynamodb_table.vehicles.name
-      DEVICES_TABLE   = aws_dynamodb_table.devices.name
-      TICKET_SECRET   = var.ticket_secret
-      SKETCHFAB_TOKEN = var.sketchfab_token
-      COGNITO_ISSUER     = "https://${aws_cognito_user_pool.people.endpoint}"
-      COGNITO_CLIENT_IDS = "${aws_cognito_user_pool_client.dashboard.id},${aws_cognito_user_pool_client.claude.id}"
-    }
-  }
+  permissions = [ # read only: the ingest Lambda writes readings, the admin one writes owners
+    {
+      actions   = ["dynamodb:Query"]
+      resources = [aws_dynamodb_table.telematics.arn]
+    },
+    {
+      actions   = ["dynamodb:GetItem", "dynamodb:Query", "dynamodb:Scan"]
+      resources = [aws_dynamodb_table.vehicles.arn, "${aws_dynamodb_table.vehicles.arn}/index/*"]
+    },
+    { # is this car's tracker online?
+      actions   = ["dynamodb:GetItem"]
+      resources = [aws_dynamodb_table.devices.arn]
+    },
+  ]
 
-  depends_on = [aws_cloudwatch_log_group.lambda, aws_iam_role_policy_attachment.logs]
+  called_by = { id = "AllowAPIGateway", service = "apigateway", source_arn = local.any_route }
 }
 
 # ---------- Front door ----------
@@ -175,24 +150,37 @@ resource "aws_apigatewayv2_api" "http" {
   name          = "${local.project}-http"
   protocol_type = "HTTP"
   cors_configuration {
-    allow_origins = ["https://sammy-telematics.surge.sh", "http://localhost:8000"]
+    allow_origins = local.dashboard_origins
     allow_methods = ["GET", "POST", "PUT"]
     allow_headers = ["authorization", "content-type"]
     max_age       = 3600
   }
 }
 
+# Which Lambda answers which address. The most specific match wins.
+locals {
+  routes = {
+    "$default"                                      = "api" # everything else goes to FastAPI, which does its own routing
+    "ANY /admin/{proxy+}"                           = "admin"
+    "ANY /mcp"                                      = "mcp"
+    "GET /.well-known/oauth-protected-resource/mcp" = "mcp" # open to anyone: Claude reads it before it has a token
+  }
+  any_route = "${aws_apigatewayv2_api.http.execution_arn}/*/*"
+}
+
 resource "aws_apigatewayv2_integration" "lambda" {
+  for_each               = { api = module.api, admin = module.admin, mcp = module.mcp }
   api_id                 = aws_apigatewayv2_api.http.id
   integration_type       = "AWS_PROXY"
-  integration_uri        = aws_lambda_function.api.invoke_arn
+  integration_uri        = each.value.invoke_arn
   payload_format_version = "2.0"
 }
 
-resource "aws_apigatewayv2_route" "all" {
+resource "aws_apigatewayv2_route" "to_lambda" {
+  for_each  = local.routes
   api_id    = aws_apigatewayv2_api.http.id
-  route_key = "$default" # send every path to FastAPI, which does the routing
-  target    = "integrations/${aws_apigatewayv2_integration.lambda.id}"
+  route_key = each.key
+  target    = "integrations/${aws_apigatewayv2_integration.lambda[each.value].id}"
 }
 
 resource "aws_apigatewayv2_stage" "default" {
@@ -206,16 +194,6 @@ resource "aws_apigatewayv2_stage" "default" {
   }
 }
 
-resource "aws_lambda_permission" "apigw" {
-  statement_id  = "AllowAPIGateway"
-  action        = "lambda:InvokeFunction"
-  function_name = aws_lambda_function.api.function_name
-  principal     = "apigateway.amazonaws.com"
-  source_arn    = "${aws_apigatewayv2_api.http.execution_arn}/*/*"
-}
-
 output "api_url" {
   value = aws_apigatewayv2_stage.default.invoke_url
 }
-
-
