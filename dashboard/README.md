@@ -8,29 +8,28 @@ A live fleet dashboard for the vehicle tracker (SAMMY Telematics): a fleet view 
     python3 -m http.server 8000
 
 Open http://localhost:8000, tap the gear, enter the API URL and tap **Sign in**.
+
+## Publish it
+
+    cd dashboard
+    npx surge .
+
+`CNAME` holds the address it goes to, and `.surgeignore` leaves out the files the page doesn't need.
+
 ## How the code is laid out
 
 `index.html` holds the page's structure, `css/app.css` its look, and `js/` its behavior as small modules the browser loads directly.
 
-| File | What it does |
+| Folder | What's in it |
 |---|---|
-| `js/main.js` | Where the page starts |
-| `js/config.js` | Settings and the few values every part shares |
-| `js/util.js` | Small helpers |
-| `js/auth.js` | Sign-in with Cognito |
-| `js/api.js` | Talking to the tracker API, decoding a VIN |
-| `js/readings.js` | What the car reports, in plain words: readings, fault codes, alerts |
-| `js/tracker.js` | The tracker itself: online or not, its battery, and whether it can reach the car |
-| `js/vehicle.js` | The vehicle page and its timers |
-| `js/fleet.js` | The fleet and its pages: Overview, Alerts, Maintenance, Fuel |
-| `js/live.js` | The live stream from AWS IoT Core |
-| `js/admin.js` | The Admin page |
-| `js/shell.js` | The menu, pop-up sheets and Settings |
-| `js/pick.js` | Picks the closest Sketchfab model for a car |
-| `js/models.js` | Downloads, caches and loads that model |
-| `js/car3d.js` | The 3D car: loading screen, vehicle page, small loader |
+| `js/main.js` | Where the page starts, and where news from the services reaches the pages |
+| `js/config.js` | Settings kept in the browser, and the values every part shares |
+| `js/pages/` | One file per page: `vehicle`, `overview`, `alerts`, `maintenance`, `fuel` and `admin`. `fleet` holds what the four fleet pages share, and `menu` is the menu, the pop-up sheets and Settings |
+| `js/logic/` | What the readings mean: `readings`, `fault_codes`, `alerts` and `tracker_status`. Also `format` (numbers and times) and `model_match` (picks the closest 3D model). Nothing here touches the page or the network |
+| `js/services/` | Talks to the outside: `api`, `sign_in`, `live_updates` (the stream from AWS IoT Core), `fleet` (every vehicle's latest reading), `last_known`, `vin_decoder` and `car_model` |
+| `js/drawing/` | Puts things on the screen: `car3d` (the 3D car), `live_data` (the rings, gauge and bars), `vehicle_map`, `cards` and `dom` |
 
-In the browser console, `sammy` holds the main parts, e.g. `sammy.go("fleet")`.
+In the browser console, `sammy` holds the main parts, e.g. `sammy.showPage("fleet")`.
 
 ## Tests
 
@@ -61,7 +60,7 @@ Sign-in uses Amazon Cognito with the OAuth authorization code flow and PKCE:
 3. Every API call carries the access token. Owners see their own vehicles, admins see all of them.
 
 The access token lasts an hour and lives only in memory. A refresh token in this browser's storage keeps you
-signed in for 30 days. The Cognito address and client ID in `js/auth.js` are public values, not secrets.
+signed in for 30 days. The Cognito address and client ID in `js/services/sign_in.js` are public values, not secrets.
 Cognito only sends people back to the addresses on its app client: the Surge site and `http://localhost:8000/`.
 
 ## Open it from Claude
@@ -119,7 +118,7 @@ As a backstop, and for the VIN, the page also remembers the last value this brow
 ## Tracker status
 
 The car and its tracker are separate: "Parked" is about the car, "Offline" is about the board. The Tracker card says which it is.
-All of it is worked out in `js/tracker.js`:
+All of it is worked out in `js/logic/tracker_status.js`:
 
 - **Connection lost, checking…** The engine was running and nothing has arrived for 15 seconds. The page notices this by itself.
 - **Offline since …** AWS IoT Core confirmed it, about 45 seconds after the tracker's last contact. The last battery level hints at why.
@@ -129,7 +128,7 @@ All of it is worked out in `js/tracker.js`:
 
 ## Plain language
 
-The dashboard says what a reading means, not only what it is. All of it lives in one place, `js/readings.js`, so every page agrees:
+The dashboard says what a reading means, not only what it is. All of it lives in `js/logic/`, so every page agrees:
 
 - **Fault codes:** common codes get a plain name, a severity and what to do ("Cylinder 1 is misfiring (P0301)").
   Codes not in the list fall back to their family ("Transmission problem").

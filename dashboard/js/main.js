@@ -1,92 +1,107 @@
-// Where the page starts: build the fixed parts, finish a sign-in if one is in progress, then load your vehicles.
+// Where the page starts: connect the parts, finish a sign-in if one is in progress, then load your vehicles.
 
-import { cfg, session, store } from "./config.js";
-import { $ } from "./util.js";
-import { Auth } from "./auth.js";
-import { api } from "./api.js";
-import { start, buildRoad, buildTiles, buildGauge, buildStats, showCar } from "./vehicle.js";
-import { Fleet, openVehicle } from "./fleet.js";
-import { Live } from "./live.js";
-import { Admin } from "./admin.js";
-import { go, openSheet, closeSheets, openSetup, reloadHere, showSignIn } from "./shell.js";
-import { CarModel } from "./models.js";
-import { Splash } from "./car3d.js";
+import { browserStorage, rememberVehicle, session, settings } from "./config.js";
+import { CarScene } from "./drawing/car3d.js";
+import { $, reloadOnThisScreen } from "./drawing/dom.js";
+import { Admin } from "./pages/admin.js";
+import { drawOpenFleetPage } from "./pages/fleet.js";
+import { closeSheets, openSettings, openSheet, showAccount, showMenuFor, showPage, showStreamStatus } from "./pages/menu.js";
+import { buildVehiclePage, openVehicle, showLiveReading, startUpdating } from "./pages/vehicle.js";
+import { callApi } from "./services/api.js";
+import { CarModel } from "./services/car_model.js";
+import { Fleet } from "./services/fleet.js";
+import { LiveUpdates } from "./services/live_updates.js";
+import { Account } from "./services/sign_in.js";
 
-// For the browser console and the tests: the page's main parts under one name, e.g. sammy.go("fleet")
+const WIDE_SCREEN_PX = 1024;
+
+// For the browser console and the tests: the page's main parts under one name, e.g. sammy.showPage("fleet")
 window.sammy = {
-  cfg,
+  settings,
   session,
-  Auth,
-  Fleet,
-  Live,
+  Account,
   Admin,
-  Splash,
   CarModel,
-  go,
-  openSheet,
+  CarScene,
+  Fleet,
+  LiveUpdates,
   closeSheets,
-  openSetup,
+  openSettings,
+  openSheet,
   openVehicle,
-  reloadHere,
-  start,
+  reloadOnThisScreen,
+  showPage,
+  startUpdating,
 };
 
-// Build the parts of the vehicle page that never change, then start.
-buildRoad();
-buildTiles();
-buildGauge();
-buildStats();
-showCar();
-const lastVin = store.get("lastVin." + cfg.device, "");
-if (lastVin && store.get("model." + lastVin, null)) {
-  Splash.wait();
-  CarModel.ensure(lastVin, store.get("car." + lastVin, {})).then(() => Splash.done());
+// The services don't know about the pages. This is where news from one reaches the other.
+Fleet.onLoad = () => showMenuFor(Fleet);
+Fleet.onChange = drawOpenFleetPage;
+LiveUpdates.onStatusChange = showStreamStatus;
+LiveUpdates.onReading = (reading) => {
+  if (reading.id === settings.vehicleId) showLiveReading(reading);
+  drawOpenFleetPage();
+};
+
+// The car's own 3D model, if this browser already has it, so it's on the loading screen from the start.
+function showRememberedCar() {
+  const vin = browserStorage.get("lastVin." + settings.vehicleId, "");
+  if (!vin || !browserStorage.get("model." + vin, null)) return;
+  CarScene.holdLoading();
+  CarModel.ensure(vin, browserStorage.get("car." + vin, {})).then(() => CarScene.releaseLoading());
 }
-(async () => {
-  let cameBack = false,
-    problem = "";
+
+// Just signed in: a link's ticket no longer applies, and the vehicle that was open may not be yours.
+async function pickVehicleAfterSignIn() {
+  session.dropTicket();
   try {
-    cameBack = await Auth.finishSignIn();
-  } catch (e) {
-    problem = e.message;
+    const vehicleIds = (await callApi("/vehicles")).vehicles.map((vehicle) => vehicle.id);
+    if (!vehicleIds.includes(settings.vehicleId)) rememberVehicle(vehicleIds[0] || "");
+  } catch {}
+}
+
+// Reloading for another 3D model brings you back to the screen you were on. Otherwise a fleet on a wide screen opens on
+// the overview, like a fleet manager's desk, and a phone, a single vehicle or a link opens on the vehicle.
+function showFirstPage() {
+  let pageBeforeReload = "";
+  try {
+    pageBeforeReload = sessionStorage.getItem("vt.back") || "";
+    sessionStorage.removeItem("vt.back");
+  } catch {}
+  if (pageBeforeReload && $(pageBeforeReload)?.classList.contains("view")) showPage(pageBeforeReload);
+  else if (Fleet.hasFleetPages && innerWidth >= WIDE_SCREEN_PX) showPage("fleet");
+}
+
+async function openDashboard() {
+  let signInProblem = "";
+  try {
+    const justSignedIn = await Account.finishSignIn();
+    if (justSignedIn) await pickVehicleAfterSignIn();
+  } catch (error) {
+    signInProblem = error.message;
   }
-  if (cameBack) {
-    // just signed in: a link's ticket no longer applies, and pick a car if there's only one
-    session.dropTicket();
-    try {
-      const cars = (await api("/vehicles")).vehicles.map((v) => v.id);
-      if (!cars.includes(cfg.device)) {
-        cfg.device = cars[0] || "";
-        store.set("device", cfg.device);
-      }
-    } catch {}
+  showAccount();
+
+  const mayAsk = settings.apiUrl && (session.ticket || Account.signedIn);
+  if (!mayAsk) {
+    CarScene.dataIsReady();
+    openSettings(signInProblem);
+    return;
   }
-  showSignIn();
-  if (cfg.api && (session.ticket || Auth.signedIn)) {
-    if (cfg.device) start();
-    await Fleet.start();
-    Live.start(); // open the live stream now that we know which vehicles are yours
-    // A fleet on a wide screen opens on the overview, like a fleet manager's desk. A phone, a single car, or a link to one car opens on the car.
-    // After "Flip the car around" or "Try another model" reloads the page, you come back to the screen you were on instead.
-    let back = "";
-    try {
-      back = sessionStorage.getItem("vt.back") || "";
-      sessionStorage.removeItem("vt.back");
-    } catch {}
-    if (back && $(back)?.classList.contains("view")) go(back);
-    else if (Fleet.hasFleet && innerWidth >= 1024) go("fleet");
-    if (!cfg.device && Fleet.cars.length) {
-      cfg.device = Fleet.cars[0].id;
-      store.set("device", cfg.device);
-      start();
-    } else if (!cfg.device) {
-      Splash.ready();
-      openSetup();
-      $("setupErr").textContent = "Signed in, but no vehicles are assigned to your account yet.";
-    }
+  if (settings.vehicleId) startUpdating();
+  await Fleet.start();
+  LiveUpdates.start(); // now that we know which vehicles are yours
+  showFirstPage();
+  if (settings.vehicleId) return;
+  if (Fleet.vehicles.length) {
+    rememberVehicle(Fleet.vehicles[0].id);
+    startUpdating();
   } else {
-    Splash.ready();
-    openSetup();
-    if (problem) $("setupErr").textContent = problem;
+    CarScene.dataIsReady();
+    openSettings("Signed in, but no vehicles are assigned to your account yet.");
   }
-})();
+}
+
+buildVehiclePage();
+showRememberedCar();
+openDashboard();

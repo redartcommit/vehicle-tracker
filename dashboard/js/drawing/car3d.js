@@ -1,10 +1,10 @@
 // The 3D car: the loading screen, the car on the vehicle page, and the small car shown while a page loads.
 
-import { $, LINE_ART } from "./util.js";
+import { $, OUTLINE_CAR } from "./dom.js";
 
 // ---------- Loading screen: the car turns in a photo studio, then the picture cuts to a wet city road at night and it drives off ----------
 
-export const Splash = (() => {
+export const CarScene = (() => {
   const el = $("splash"),
     blink = $("blink"),
     FACE = -0.5; // the car's heading on the road: nose toward the camera and off to its right
@@ -873,7 +873,7 @@ export const Splash = (() => {
   }
   if (!g) {
     $("gl").remove();
-    $("stage").insertAdjacentHTML("beforeend", `<div class="flat">${LINE_ART}</div>`);
+    $("stage").insertAdjacentHTML("beforeend", `<div class="flat">${OUTLINE_CAR}</div>`);
   }
 
   // "Flip the car around" turns the car and its road round together, so you see the car from the other end and it still drives nose-first.
@@ -1099,23 +1099,23 @@ export const Splash = (() => {
   }
 
   return {
-    flat: !g, // no 3D in this browser: the page draws the outline car instead
+    isFlat: !g, // no 3D in this browser: the page draws the outline car instead
     paint, // draw the car again, e.g. after its page comes back on screen
-    mini(cv) {
-      // the small turning car for a page that's loading; returns a function that stops it
+    // The small turning car for a page that's loading. Returns a function that stops it.
+    showSmallCar(canvas) {
       try {
-        if (g) return g.mini(cv);
-      } catch (e) {
-        console.warn("Small 3D car:", e);
+        if (g) return g.mini(canvas);
+      } catch (error) {
+        console.warn("Small 3D car:", error);
       }
-      const flat = document.createElement("div");
-      flat.className = "flatcar";
-      flat.innerHTML = LINE_ART;
-      cv.hidden = true;
-      cv.after(flat); // no 3D here: the line drawing turns instead
+      const flatCar = document.createElement("div");
+      flatCar.className = "flatcar";
+      flatCar.innerHTML = OUTLINE_CAR;
+      canvas.hidden = true;
+      canvas.after(flatCar); // no 3D here: the line drawing turns instead
       return () => {
-        flat.remove();
-        cv.hidden = false;
+        flatCar.remove();
+        canvas.hidden = false;
       };
     },
     clearModel() {
@@ -1126,34 +1126,36 @@ export const Splash = (() => {
         paint();
       }
     },
-    drive(mph) {
-      roadSpeed = Math.min(24, (mph || 0) * 0.447);
+    // The road runs under the car at the car's own speed, in meters a second.
+    drive(speedMph) {
+      roadSpeed = Math.min(24, (speedMph || 0) * 0.447);
       paint();
-    }, // the road's speed under the car, in meters a second
-    ready() {
+    },
+    // The loading screen ends once the first reading is in and nothing is holding it, like a car model still loading.
+    dataIsReady() {
       isReady = true;
     },
-    wait() {
+    holdLoading() {
       waits++;
     },
-    done() {
+    releaseLoading() {
       waits = Math.max(0, waits - 1);
       if (!waits) noteText = "";
-    }, // hold the loading screen while the car model loads
-    note(text) {
+    },
+    setLoadingText(text) {
       if (phase === "load") noteText = text;
     },
-    setModel(root, flip, body) {
-      // on the loading screen the built-in car turns into the model; later it's swapped in place
-      if (g)
-        try {
-          g.setModel(root, body, !done && phase === "load");
-          turnScene(flip);
-          if (hero) measureCar();
-          paint();
-        } catch (e) {
-          console.warn("3D car model:", e);
-        }
+    // On the loading screen the built-in car turns into the model. Later it's swapped in place.
+    setModel(model, isFlipped, body) {
+      if (!g) return;
+      try {
+        g.setModel(model, body, !done && phase === "load");
+        turnScene(isFlipped);
+        if (hero) measureCar();
+        paint();
+      } catch (error) {
+        console.warn("3D car model:", error);
+      }
     },
   };
 })();

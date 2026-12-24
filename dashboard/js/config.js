@@ -1,24 +1,39 @@
-// Settings and the few values every part of the page shares.
+// Settings kept in this browser, and the few values every part of the page shares.
 
 // Small values kept in this browser, all under the "vt." prefix.
-export const store = {
-  get(k, d) {
+export const browserStorage = {
+  get(key, fallback) {
     try {
-      const v = localStorage.getItem("vt." + k);
-      return v === null ? d : JSON.parse(v);
+      const saved = localStorage.getItem("vt." + key);
+      return saved === null ? fallback : JSON.parse(saved);
     } catch {
-      return d;
+      return fallback;
     }
   },
-  set(k, v) {
+  set(key, value) {
     try {
-      localStorage.setItem("vt." + k, JSON.stringify(v));
+      localStorage.setItem("vt." + key, JSON.stringify(value));
     } catch {}
   },
 };
 
-// Where the API is and which vehicle is open.
-export const cfg = { api: store.get("api", ""), device: store.get("device", "") };
+// The tracker API. The address is public: what protects it is signing in.
+const API_URL = "https://y6ds7de8bj.execute-api.us-east-1.amazonaws.com";
+// Your sign-in is sent to this address, so a link may only name our own API. The tests use a pretend one on localhost.
+const isOurApi = (address) => address.replace(/\/+$/, "") === API_URL || location.hostname === "localhost";
+
+export const settings = {
+  apiUrl: browserStorage.get("api", "") || API_URL,
+  vehicleId: browserStorage.get("device", ""), // the vehicle that's open
+};
+export function rememberApiUrl(apiUrl) {
+  settings.apiUrl = apiUrl;
+  browserStorage.set("api", apiUrl);
+}
+export function rememberVehicle(vehicleId) {
+  settings.vehicleId = vehicleId;
+  browserStorage.set("device", vehicleId);
+}
 try {
   localStorage.removeItem("vt.key");
   localStorage.removeItem("vt.sketchfab");
@@ -38,23 +53,21 @@ export const session = {
 };
 try {
   const link = new URLSearchParams(location.hash.slice(1));
-  if (link.get("t") && link.get("api") && link.get("v")) {
+  if (link.get("t") && link.get("v") && isOurApi(link.get("api") || "")) {
     sessionStorage.setItem("vt.ticket", link.get("t"));
-    cfg.api = link.get("api");
-    cfg.device = link.get("v");
-    store.set("api", cfg.api);
-    store.set("device", cfg.device);
+    rememberApiUrl(link.get("api"));
+    rememberVehicle(link.get("v"));
     window.history.replaceState(null, "", location.pathname + location.search);
   }
   session.ticket = sessionStorage.getItem("vt.ticket") || "";
 } catch {}
 
-// ---------- Timing ----------
-export const POLL_MS = 3000,
-  TRIP_MS = 60000; // how often to ask for the open vehicle's status, and for its latest trip
-export const FRESH_S = 90; // a reading newer than this counts as "now"
-export const QUIET_MS = 30000; // while the live stream is up, only check in with the API this often
+// ---------- How often to ask the API ----------
+export const VEHICLE_POLL_MS = 3000; // the open vehicle's status
+export const TRIP_POLL_MS = 60000; // its latest trip
+export const FLEET_POLL_MS = 10000; // every vehicle's status
+export const STREAMING_POLL_MS = 30000; // while the live stream is on, only check in this often
 
 // Where the live stream comes from: this account's AWS IoT address and the name of its gatekeeper. Public values, like the sign-in address.
-export const IOT_HOST = "a10ma67nqqc61m-ats.iot.us-east-1.amazonaws.com",
-  LIVE_AUTH = "sammy-live";
+export const IOT_HOST = "a10ma67nqqc61m-ats.iot.us-east-1.amazonaws.com";
+export const LIVE_AUTHORIZER = "sammy-live";

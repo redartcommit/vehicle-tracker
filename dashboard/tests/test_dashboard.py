@@ -38,7 +38,7 @@ class PretendApi:
         request = route.request
         url = urllib.parse.urlparse(request.url)
         name = url.path.rsplit("/", 1)[-1]
-        if url.hostname == "localhost":
+        if url.hostname in ("localhost", "127.0.0.1"):
             return route.continue_()
         if name == "mqtt.min.js":
             return route.abort()                                             # no live stream in tests: the page falls back to asking
@@ -151,10 +151,10 @@ def test_switching_cars_carries_nothing_over(open_dashboard):
     """Open a car, then one with no readings. Nothing of the first may stay, even if its answer arrives late."""
     api = PretendApi({"van-1": reading("van-1", "1FTBW2CM5HKA00001"), "new-car": None}, admin=True)
     page = open_dashboard(api, car="van-1")
-    page.evaluate("sammy.go('home')")
+    page.evaluate("sammy.showPage('home')")
     page.wait_for_function("document.getElementById('vin6').textContent === '1FTBW2'")
     api.slow["van-1"] = 0.6                                                # van-1's next answer will arrive after the switch
-    page.evaluate("sammy.start(); sammy.openVehicle('new-car')")
+    page.evaluate("sammy.startUpdating(); sammy.openVehicle('new-car')")
     page.wait_for_timeout(1500)
     assert text(page, "title") == "new-car" and text(page, "vin6") == "NEW-CAR"
     assert text(page, "fuelPct") == "—" and text(page, "odo") == "—"
@@ -170,7 +170,22 @@ def test_link_from_claude_uses_its_ticket_and_one_car_only(open_dashboard):
     assert "/vehicles" not in api.paths() and "/me" not in api.paths()      # a ticket is for one vehicle: never ask for the list
     assert "#" not in page.url                                              # the ticket is wiped from the address bar
     assert page.errors == []
+    
+def test_someone_new_only_has_to_sign_in(open_dashboard):
+    page = open_dashboard(PretendApi({}), signed_in=False)
+    assert page.is_visible("#btnSignIn")
+    assert page.input_value("#inApi").startswith("https://")                # filled in already: nobody has to know it
+    assert page.errors == []
 
+
+def test_a_link_cannot_send_your_sign_in_to_another_api(open_dashboard, site):
+    page = open_dashboard(PretendApi({"my-car": reading("my-car", None)}))
+    asked = []
+    page.on("request", lambda request: asked.append(request.url))
+    page.goto(site.replace("localhost", "127.0.0.1") + "#api=https://evil.example&v=my-car&t=TICKET")   # links are only checked off localhost
+    page.wait_for_timeout(2500)
+    assert page.evaluate("sammy.settings.apiUrl") == API
+    assert not [url for url in asked if url.startswith("https://evil.example")]
 
 def test_admin_invite_sends_the_right_request(open_dashboard):
     api = PretendApi({"van-1": reading("van-1", None)}, admin=True)
@@ -193,7 +208,7 @@ def test_expired_sign_in_asks_you_to_sign_in_again(open_dashboard):
     api = PretendApi({"my-car": reading("my-car", None)})
     page = open_dashboard(api)
     api.signed_out = True                                                   # from now on the API answers 401
-    page.evaluate("sammy.start()")
+    page.evaluate("sammy.startUpdating()")
     page.wait_for_selector("#setup.on")
     assert "Sign in again" in text(page, "setupErr")
     assert page.errors == []
@@ -216,7 +231,7 @@ def test_losing_the_tracker_mid_drive_never_says_parked(open_dashboard):
 
     quiet = {**driving, "time": at(16)}                                     # 16 seconds of silence
     api.cars["my-car"] = quiet
-    page.evaluate("sammy.start()")
+    page.evaluate("sammy.startUpdating()")
     page.wait_for_function("document.getElementById('trackerWord').textContent.includes('checking')")
     assert "Parked" not in text(page, "liveState")
     page.wait_for_function("document.getElementById('gSpeed').textContent === '0'")
@@ -224,7 +239,7 @@ def test_losing_the_tracker_mid_drive_never_says_parked(open_dashboard):
     api.cars["my-car"] = {**quiet, "tracker": {**ONLINE, "online": False, "since": at(1)}}
     page.wait_for_function("document.getElementById('trackerWord').textContent.startsWith('Offline since')")
     assert "4.0 V" in text(page, "trackerNote") and "Parked" not in text(page, "liveState")
-    page.evaluate("sammy.go('alerts')")
+    page.evaluate("sammy.showPage('alerts')")
     assert "went offline while the engine was running" in text(page, "alertRows")
     assert page.errors == []
 
@@ -235,7 +250,7 @@ def test_parked_car_shows_when_its_last_values_were_measured(open_dashboard):
     page = open_dashboard(PretendApi({"my-car": parked}))
     assert text(page, "fuelPct") == "63%" and text(page, "fuelAsOf").startswith("As of ")
     assert "low" in text(page, "trackerNote")
-    page.evaluate("sammy.go('alerts')")
+    page.evaluate("sammy.showPage('alerts')")
     assert "Tracker battery is low" in text(page, "alertRows") and "unplugged" not in text(page, "alertRows")
     assert page.errors == []
 
@@ -253,9 +268,9 @@ def test_tracker_dropping_is_pushed_without_a_new_reading(open_dashboard):
     page = open_dashboard(api)
     gone = {**ONLINE, "online": False, "since": at(-1)}
     api.cars["my-car"] = {**api.cars["my-car"], "tracker": gone}
-    page.evaluate("s => sammy.Live.got(s)", {"id": "my-car", "tracker": gone})
+    page.evaluate("s => sammy.LiveUpdates.receive(s)", {"id": "my-car", "tracker": gone})
     assert text(page, "trackerWord").startswith("Offline since")
     assert text(page, "fuelPct") == "63%"                                   # the last reading is still there
-    page.evaluate("s => sammy.Live.got(s)", {**api.cars["my-car"], "time": at(-5), "tracker": None})   # a newer reading: it's back
+    page.evaluate("s => sammy.LiveUpdates.receive(s)", {**api.cars["my-car"], "time": at(-5), "tracker": None})   # a newer reading: it's back
     assert text(page, "trackerWord") == "Online"
     assert page.errors == []
