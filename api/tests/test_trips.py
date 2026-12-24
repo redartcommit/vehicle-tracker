@@ -1,7 +1,7 @@
 from datetime import datetime, timedelta, timezone
 
-from app.models import Reading
-from app.trips import latest_trip
+from app.logic.readings import Reading
+from app.logic.trips import summarize_latest_trip
 
 START = datetime(2026, 12, 5, 12, 0, tzinfo=timezone.utc)
 
@@ -18,11 +18,11 @@ def drive(first: int, last: int, odo_start: float, odo_end: float, **extra) -> l
             for i in range(n + 1)]
 
 def test_no_engine_readings_means_no_trip():
-    assert latest_trip([reading(0, rpm=0), reading(1, rpm=None)]) is None
+    assert summarize_latest_trip([reading(0, rpm=0), reading(1, rpm=None)]) is None
 
 
 def test_trip_uses_odometer_for_distance():
-    trip = latest_trip(drive(0, 30, 100.0, 115.0))
+    trip = summarize_latest_trip(drive(0, 30, 100.0, 115.0))
     assert trip["distanceMiles"] == 15.0
     assert trip["drivingMinutes"] == 30
     assert trip["averageSpeedMph"] == 30.0
@@ -31,18 +31,18 @@ def test_trip_uses_odometer_for_distance():
 def test_long_gap_starts_a_new_trip():
     morning = drive(0, 10, 100.0, 105.0)
     evening = drive(300, 320, 105.0, 112.0)
-    trip = latest_trip(morning + evening)
+    trip = summarize_latest_trip(morning + evening)
     assert trip["distanceMiles"] == 7.0      # only the evening trip
     assert trip["drivingMinutes"] == 20
 
 
 def test_trip_fuel_economy():
     # 1 gallon per hour for 30 minutes = 0.5 gallons, over 15 miles = 30 mpg
-    trip = latest_trip(drive(0, 30, 100.0, 115.0, fuel_rate_gph=1.0))
+    trip = summarize_latest_trip(drive(0, 30, 100.0, 115.0, fuel_rate_gph=1.0))
     assert trip["fuelUsedGallons"] == 0.5
     assert trip["averageMpg"] == 30.0
 
 def test_falls_back_to_gps_without_odometer():
     # About 0.69 miles apart (0.01 degrees of latitude)
-    trip = latest_trip([reading(0), reading(1, lat=27.88)])
+    trip = summarize_latest_trip([reading(0), reading(1, lat=27.88)])
     assert 0.6 < trip["distanceMiles"] < 0.8

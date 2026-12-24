@@ -2,15 +2,15 @@ from datetime import datetime, timedelta, timezone
 
 from fastapi.testclient import TestClient
 
-from app import main
-from app.models import Reading
-from app.rollup import roll_up
-from app.usage import day_totals, summarize
+from app.handlers import api
+from app.handlers.rollup import store_missing_totals
+from app.logic.readings import Reading
+from app.logic.usage import day_totals, summarize_days
+from app.services.database import database
 from conftest import ADMIN
 
 DAY = datetime(2026, 12, 5, tzinfo=timezone.utc)   # midnight UTC at the start of the day being added up
-NEXT = DAY + timedelta(days=1)
-client = TestClient(main.app)
+client = TestClient(api.app)
 
 
 def reading(minute: float, **extra) -> Reading:
@@ -21,7 +21,7 @@ def reading(minute: float, **extra) -> Reading:
 
 
 def week_of(readings) -> dict:
-    return summarize([day_totals(readings, DAY, NEXT)])
+    return summarize_days([day_totals(readings, DAY.date())])
 
 
 def test_no_readings_is_all_zeros():
@@ -61,45 +61,45 @@ def test_no_fuel_rate_means_no_fuel_numbers():
 
 def test_a_drive_across_midnight_is_split_between_the_days_and_counted_as_one_trip():
     drive = [reading(m) for m in range(710, 731)]                                   # 11:50 PM to 12:10 AM, one reading a minute
-    before, after = day_totals(drive, DAY, NEXT), day_totals(drive, NEXT, NEXT + timedelta(days=1))
-    assert summarize([before])["drivingMinutes"] == 10 and summarize([after])["drivingMinutes"] == 10
+    before, after = day_totals(drive, DAY.date()), day_totals(drive, DAY.date() + timedelta(days=1))
+    assert summarize_days([before])["drivingMinutes"] == 10 and summarize_days([after])["drivingMinutes"] == 10
     assert before["trips"] == 1 and after["trips"] == 0                             # the trip belongs to the day it started
-    assert summarize([before, after])["drivingMinutes"] == 20
+    assert summarize_days([before, after])["drivingMinutes"] == 20
 
 
 def fill(vehicle_id, days_ago, minutes=10):
     """A short drive `days_ago` days back, at noon UTC."""
     noon = datetime.now(timezone.utc).replace(hour=12, minute=0, second=0, microsecond=0) - timedelta(days=days_ago)
-    main.store.save(vehicle_id, [Reading(device_id="tracker1", ts=noon + timedelta(minutes=m), lat=27.9, lon=-82.4, rpm=1500, speed_mph=30)
+    database.save_readings(vehicle_id, [Reading(device_id="tracker1", ts=noon + timedelta(minutes=m), lat=27.9, lon=-82.4, rpm=1500, speed_mph=30)
                                  for m in range(minutes + 1)])
 
 
 def test_rollup_stores_each_finished_day_once():
-    main.store.add_vehicle("car1")
+    database.add_vehicle("car1")
     fill("car1", 1); fill("car1", 3)
     today = datetime.now(timezone.utc).date()
-    assert roll_up(today, look_back=5) == 5                                         # five finished days, driven or not
-    assert main.store.daily("car1")[str(today - timedelta(days=3))]["trips"] == 1
-    assert str(today) not in main.store.daily("car1")                              # today isn't finished
-    assert roll_up(today, look_back=5) == 0                                         # nothing left to do: a second run changes nothing
+    assert store_missing_totals(today, look_back_days=5) == 5                                         # five finished days, driven or not
+    assert database.get_daily_totals("car1")[str(today - timedelta(days=3))]["trips"] == 1
+    assert str(today) not in database.get_daily_totals("car1")                              # today isn't finished
+    assert store_missing_totals(today, look_back_days=5) == 0                                         # nothing left to do: a second run changes nothing
 
 
 def test_rollup_drops_days_older_than_the_limit():
-    main.store.add_vehicle("car1")
+    database.add_vehicle("car1")
     today = datetime.now(timezone.utc).date()
-    main.store.save_daily("car1", {str(today - timedelta(days=200)): {"trips": 1}, str(today - timedelta(days=40)): {"trips": 1}})
-    roll_up(today, look_back=2)
-    assert sorted(main.store.daily("car1")) == [str(today - timedelta(days=n)) for n in (40, 2, 1)]
+    database.save_daily_totals("car1", {str(today - timedelta(days=200)): {"trips": 1}, str(today - timedelta(days=40)): {"trips": 1}})
+    store_missing_totals(today, look_back_days=2)
+    assert sorted(database.get_daily_totals("car1")) == [str(today - timedelta(days=n)) for n in (40, 2, 1)]
 
 
 def test_usage_route_reads_stored_days_and_adds_today():
-    main.store.add_vehicle("car1")
+    database.add_vehicle("car1")
     fill("car1", 2); fill("car1", 10)
     today = datetime.now(timezone.utc).date()
-    main.store.save("car1", [Reading(device_id="tracker1", ts=datetime.now(timezone.utc) - timedelta(seconds=s), lat=27.9, lon=-82.4, rpm=800, speed_mph=0)
+    database.save_readings("car1", [Reading(device_id="tracker1", ts=datetime.now(timezone.utc) - timedelta(seconds=s), lat=27.9, lon=-82.4, rpm=800, speed_mph=0)
                              for s in (60, 0)])                                     # idling for the last minute: today, not stored yet
     assert client.get("/vehicles/car1/usage", headers=ADMIN).json()["data"]["usage"]["drivingMinutes"] == 0   # before the rollup: finished days aren't there
-    roll_up(today, look_back=20)
+    store_missing_totals(today, look_back_days=20)
     week = client.get("/vehicles/car1/usage", headers=ADMIN).json()["data"]
     assert week["days"] == 7 and week["usage"]["drivingMinutes"] == 10 and week["usage"]["trips"] == 2
     assert [d["day"] for d in week["byDay"]] == [str(today - timedelta(days=n)) for n in range(6, -1, -1)]

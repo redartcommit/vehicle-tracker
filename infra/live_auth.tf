@@ -1,22 +1,22 @@
 # ---------- Live push: browsers listen to IoT Core directly ----------
-# The ingest Lambda re-publishes each reading on live/<vehicle_id> (see iot.tf for its permission).
+# The ingest Lambda re-publishes each reading on live/<vehicle_id> (see ingest.tf for its permission).
 # This file is the gatekeeper: the Lambda IoT Core asks when a browser connects, "who is this and what may they hear?"
 
 module "live_auth" {
-  source  = "./modules/lambda"
-  project = local.project
-  name    = "live-auth"
-  handler = "app.live.authorizer"
-  bundle  = data.archive_file.lambda
-  timeout = 5 # IoT Core won't wait longer than this for an answer
-  memory  = 512
+  source          = "./modules/lambda"
+  project         = local.project
+  name            = "live-auth"
+  handler         = "app.handlers.live_auth.handler"
+  bundle          = data.archive_file.lambda
+  timeout_seconds = 5 # IoT Core won't wait longer than this for an answer
+  memory_mb       = 512
 
   environment = merge(local.tables, local.dashboard_sign_in, { # Claude doesn't listen live
     IOT_ARN = local.iot_arn
   })
 
   permissions = [
-    { # which cars does this person own? Nothing else
+    { # which vehicles does this person own? Nothing else
       actions   = ["dynamodb:Query"]
       resources = ["${aws_dynamodb_table.vehicles.arn}/index/by_owner"]
     },

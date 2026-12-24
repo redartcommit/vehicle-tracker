@@ -1,21 +1,21 @@
 # ---------- Nightly rollup: adds up each vehicle's finished days and stores the totals on the vehicle's row ----------
 
 module "rollup" {
-  source      = "./modules/lambda"
-  project     = local.project
-  name        = "rollup"
-  handler     = "app.rollup.handler"
-  bundle      = data.archive_file.lambda
-  timeout     = 300 # the first run fills in up to 29 days per car
-  memory      = 512
-  environment = local.tables
+  source          = "./modules/lambda"
+  project         = local.project
+  name            = "rollup"
+  handler         = "app.handlers.rollup.handler"
+  bundle          = data.archive_file.lambda
+  timeout_seconds = 300 # the first run fills in up to 29 days per vehicle
+  memory_mb       = 512
+  environment     = local.tables
 
   permissions = [
     { # read a day's readings
       actions   = ["dynamodb:Query"]
       resources = [aws_dynamodb_table.telematics.arn]
     },
-    { # list the cars, read and save each one's daily totals
+    { # list the vehicles, read and save each one's daily totals
       actions   = ["dynamodb:Scan", "dynamodb:GetItem", "dynamodb:UpdateItem"]
       resources = [aws_dynamodb_table.vehicles.arn]
     },

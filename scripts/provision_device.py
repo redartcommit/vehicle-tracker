@@ -14,29 +14,29 @@ from pathlib import Path
 import boto3
 from botocore.exceptions import ClientError
 
-from fleet import store
+from fleet import database
 
-IOT_POLICY = "sammy-iot"   # made by Terraform (infra/iot.tf); one policy for every device
+IOT_POLICY = "sammy-iot"   # made by Terraform (infra/ingest.tf); one policy for every device
 FIRMWARE_DIR = Path(__file__).resolve().parent.parent / "firmware"
 
 
 # ---------- IoT identity (Thing + certificate) ----------
 
-def retire_certificate(iot, device_id: str, cert_arn: str):
-    # Unhook the old certificate from the policy and the Thing, switch it off, then delete it.
-    cert_id = cert_arn.split("/")[-1]
-    iot.detach_policy(policyName=IOT_POLICY, target=cert_arn)
-    iot.detach_thing_principal(thingName=device_id, principal=cert_arn)
-    iot.update_certificate(certificateId=cert_id, newStatus="INACTIVE")
+def retire_certificate(iot, device_id: str, certificate_arn: str):
+    """Unhook an old certificate from the policy and the Thing, switch it off, then delete it."""
+    certificate_id = certificate_arn.split("/")[-1]
+    iot.detach_policy(policyName=IOT_POLICY, target=certificate_arn)
+    iot.detach_thing_principal(thingName=device_id, principal=certificate_arn)
+    iot.update_certificate(certificateId=certificate_id, newStatus="INACTIVE")
     for _ in range(5):   # detaching from the Thing takes a moment to settle before AWS allows the delete
         try:
-            iot.delete_certificate(certificateId=cert_id, forceDelete=True)
+            iot.delete_certificate(certificateId=certificate_id, forceDelete=True)
             return
-        except ClientError as e:
-            if e.response["Error"]["Code"] != "DeleteConflictException":
+        except ClientError as error:
+            if error.response["Error"]["Code"] != "DeleteConflictException":
                 raise
             time.sleep(2)
-    print(f"  {cert_id[:10]}…: switched off but not deleted yet; it can't connect, delete it later in the console")
+    print(f"  {certificate_id[:10]}…: switched off but not deleted yet; it can't connect, delete it later in the console")
 
 
 def make_iot_identity(iot, device_id: str, replace: bool) -> dict:
@@ -44,42 +44,42 @@ def make_iot_identity(iot, device_id: str, replace: bool) -> dict:
     # and publish on sammy/<its name>/readings.
     try:
         iot.create_thing(thingName=device_id)
-    except ClientError as e:
-        if e.response["Error"]["Code"] != "ResourceAlreadyExistsException":
+    except ClientError as error:
+        if error.response["Error"]["Code"] != "ResourceAlreadyExistsException":
             raise
-    old = iot.list_thing_principals(thingName=device_id)["principals"]
+    old_certificate_arns = iot.list_thing_principals(thingName=device_id)["principals"]
 
     # A new certificate and private key. AWS keeps only the certificate; the private key exists once, here.
-    cert = iot.create_keys_and_certificate(setAsActive=True)
-    iot.attach_policy(policyName=IOT_POLICY, target=cert["certificateArn"])
-    iot.attach_thing_principal(thingName=device_id, principal=cert["certificateArn"])
+    certificate = iot.create_keys_and_certificate(setAsActive=True)
+    iot.attach_policy(policyName=IOT_POLICY, target=certificate["certificateArn"])
+    iot.attach_thing_principal(thingName=device_id, principal=certificate["certificateArn"])
 
     # Retire the old certificates only after the new one is in place.
     if replace:
-        for arn in old:
-            retire_certificate(iot, device_id, arn)
-    elif old:
-        print(f"  {device_id} still has {len(old)} older certificate(s); use --replace to retire them")
+        for certificate_arn in old_certificate_arns:
+            retire_certificate(iot, device_id, certificate_arn)
+    elif old_certificate_arns:
+        print(f"  {device_id} still has {len(old_certificate_arns)} older certificate(s); use --replace to retire them")
 
     return {
         "endpoint": iot.describe_endpoint(endpointType="iot:Data-ATS")["endpointAddress"],
-        "cert": cert["certificatePem"].strip(),
-        "private_key": cert["keyPair"]["PrivateKey"].strip(),
+        "certificate": certificate["certificatePem"].strip(),
+        "private_key": certificate["keyPair"]["PrivateKey"].strip(),
     }
 
 
 # ---------- Firmware secrets file ----------
 
-def write_secrets(device_id: str, iot: dict, filename: str) -> Path:
+def write_secrets(device_id: str, identity: dict, filename: str) -> Path:
     FIRMWARE_DIR.mkdir(exist_ok=True)
     path = FIRMWARE_DIR / filename
     path.write_text(
         "#pragma once\n"
         "// Made by scripts/provision_device.py. Holds this board's private key: gitignored, never commit.\n"
         f'#define DEVICE_ID "{device_id}"\n'
-        f'#define IOT_ENDPOINT "{iot["endpoint"]}"\n'
-        f'const char IOT_CERT[] = R"({iot["cert"]})";\n'
-        f'const char IOT_KEY[] = R"({iot["private_key"]})";\n'
+        f'#define IOT_ENDPOINT "{identity["endpoint"]}"\n'
+        f'const char IOT_CERT[] = R"({identity["certificate"]})";\n'
+        f'const char IOT_KEY[] = R"({identity["private_key"]})";\n'
     )
     return path
 
@@ -92,12 +92,12 @@ def main():
     args = parser.parse_args()
 
     iot = boto3.client("iot")
-    single = len(args.device_ids) == 1
+    only_one = len(args.device_ids) == 1
     for device_id in args.device_ids:
-        store.add_device(device_id)
+        database.add_tracker(device_id)
         identity = make_iot_identity(iot, device_id, args.replace)
-        name = "secrets.h" if single else f"secrets_{device_id}.h"
-        path = write_secrets(device_id, identity, name)
+        filename = "secrets.h" if only_one else f"secrets_{device_id}.h"
+        path = write_secrets(device_id, identity, filename)
         print(f"{device_id}: provisioned, certificate written to {path}")
 
 

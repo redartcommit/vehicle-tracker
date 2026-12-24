@@ -1,19 +1,20 @@
 import pytest
 from fastapi.testclient import TestClient
 
-from app import main
-from app.models import Reading
-from app.tickets import make_ticket, ticket_vehicle
+from app.access.tickets import make_ticket, vehicle_for_ticket
+from app.handlers import api
+from app.logic.readings import Reading
+from app.services.database import database
 from conftest import ADMIN
 
-client = TestClient(main.app)
+client = TestClient(api.app)
 
 
 @pytest.fixture(autouse=True)
 def setup(monkeypatch):
     monkeypatch.setenv("TICKET_SECRET", "test-secret")
-    main.store.add_vehicle("car1")
-    main.store.save("car1", [Reading(device_id="tracker1", ts="2026-11-23T12:00:00Z", lat=27.95, lon=-82.46)])
+    database.add_vehicle("car1")
+    database.save_readings("car1", [Reading(device_id="tracker1", ts="2026-11-23T12:00:00Z", lat=27.95, lon=-82.46)])
 
 
 def bearer(ticket):
@@ -42,9 +43,9 @@ def test_expired_or_edited_ticket_is_rejected():
     good, _ = make_ticket("car1")
     facts, signature = good.split(".")
     other_facts = make_ticket("car2")[0].split(".")[0]
-    assert ticket_vehicle(good) == "car1"
-    assert ticket_vehicle(f"{other_facts}.{signature}") is None                     # car2's facts with car1's signature
-    assert ticket_vehicle("garbage") is None
+    assert vehicle_for_ticket(good) == "car1"
+    assert vehicle_for_ticket(f"{other_facts}.{signature}") is None                     # car2's facts with car1's signature
+    assert vehicle_for_ticket("garbage") is None
 
 
 def test_model_link_checks_the_uid_and_needs_a_token(monkeypatch):

@@ -12,15 +12,15 @@ data "archive_file" "mcp" {
 }
 
 module "mcp" {
-  source  = "./modules/lambda"
-  project = local.project
-  name    = "mcp"
-  runtime = "python3.14"
-  handler = "run.sh" # Lambda Web Adapter starts this script
-  layers  = ["arn:aws:lambda:us-east-1:753240598075:layer:LambdaAdapterLayerArm64:30"]
-  bundle  = data.archive_file.mcp
-  timeout = 30
-  memory  = 512
+  source          = "./modules/lambda"
+  project         = local.project
+  name            = "mcp"
+  runtime         = "python3.14"
+  handler         = "run.sh" # Lambda Web Adapter starts this script
+  layers          = ["arn:aws:lambda:us-east-1:753240598075:layer:LambdaAdapterLayerArm64:30"]
+  bundle          = data.archive_file.mcp
+  timeout_seconds = 30
+  memory_mb       = 512
 
   environment = {
     AWS_LAMBDA_EXEC_WRAPPER          = "/opt/bootstrap" # hands the request to the adapter

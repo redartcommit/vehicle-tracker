@@ -3,8 +3,10 @@ import json
 
 import pytest
 
-from app import live, main, push
-from app.iot import handler
+from app.handlers import live_auth
+from app.handlers.ingest import handler
+from app.services import live_updates
+from app.services.database import database
 from conftest import token
 
 ARN = "arn:aws:iot:us-east-1:123456789012"
@@ -13,15 +15,15 @@ ARN = "arn:aws:iot:us-east-1:123456789012"
 @pytest.fixture(autouse=True)
 def setup(monkeypatch):
     monkeypatch.setenv("IOT_ARN", ARN)
-    main.store.add_vehicle("car1", owner_id="user-1")
-    main.store.add_vehicle("car2", owner_id="someone-else")
+    database.add_vehicle("car1", owner_id="user-1")
+    database.add_vehicle("car2", owner_id="someone-else")
 
 
 def connect(headers=None, **mqtt):
     """What IoT Core hands the authorizer when a browser connects with this sign-in."""
     if headers:
         mqtt["password"] = base64.b64encode(headers["Authorization"].removeprefix("Bearer ").encode()).decode()
-    return live.authorizer({"protocolData": {"mqtt": {"username": "dashboard", **mqtt}}}, None)
+    return live_auth.handler({"protocolData": {"mqtt": {"username": "dashboard", **mqtt}}}, None)
 
 
 def allowed(answer, action):
@@ -54,22 +56,22 @@ def test_signed_in_with_no_cars_can_connect_but_hear_nothing():
     lambda: connect(password=base64.b64encode(b"not.a.token").decode()),
     lambda: connect(token(exp=1)),                            # an expired sign-in
     lambda: connect(token(client_id="someone-elses-app")),
-    lambda: live.authorizer({}, None),
+    lambda: live_auth.handler({}, None),
 ])
 def test_anything_but_a_good_sign_in_is_turned_away(attempt):
     assert attempt() == {"isAuthenticated": False}
 
 
 def test_a_vehicle_name_that_could_widen_the_permission_is_left_out():
-    main.store.add_vehicle("*", owner_id="user-1")
-    main.store.add_vehicle("a/b", owner_id="user-1")
+    database.add_vehicle("*", owner_id="user-1")
+    database.add_vehicle("a/b", owner_id="user-1")
     assert allowed(connect(token()), "iot:Subscribe") == [f"{ARN}:topicfilter/live/car1"]
-    assert push.topic_for("*") is None and push.topic_for("a/b") is None and push.topic_for("my-car") == "live/my-car"
+    assert live_updates.live_topic("*") is None and live_updates.live_topic("a/b") is None and live_updates.live_topic("my-car") == "live/my-car"
 
 
 def test_many_cars_are_spread_over_several_small_policies():
     for n in range(20):
-        main.store.add_vehicle(f"van-{n}", owner_id="user-1")
+        database.add_vehicle(f"van-{n}", owner_id="user-1")
     answer = connect(token())
     assert len(allowed(answer, "iot:Subscribe")) == 21
     assert len(answer["policyDocuments"]) <= 10 and all(len(doc) <= 2048 for doc in answer["policyDocuments"])
@@ -91,8 +93,8 @@ def reading(**extra):
 
 def test_a_saved_reading_is_pushed_on_its_vehicles_topic(monkeypatch):
     fake = FakeIot()
-    monkeypatch.setattr(push, "_iot", lambda: fake)
-    main.store.assign("tracker1", "car1")
+    monkeypatch.setattr(live_updates, "_iot_client", lambda: fake)
+    database.assign_tracker("tracker1", "car1")
     assert handler(reading(speed_mph=30, rpm=1500), None) == {"accepted": 1}
     assert [m["topic"] for m in fake.sent] == ["live/car1"]
     pushed = json.loads(fake.sent[0]["payload"])
@@ -100,15 +102,15 @@ def test_a_saved_reading_is_pushed_on_its_vehicles_topic(monkeypatch):
 
 
 def test_a_failed_push_never_loses_the_reading(monkeypatch):
-    monkeypatch.setattr(push, "_iot", lambda: FakeIot(fail=True))
-    main.store.assign("tracker1", "car1")
+    monkeypatch.setattr(live_updates, "_iot_client", lambda: FakeIot(fail=True))
+    database.assign_tracker("tracker1", "car1")
     assert handler(reading(speed_mph=30), None) == {"accepted": 1}
-    assert main.store.latest("car1").speed_mph == 30
+    assert database.get_latest_reading("car1").speed_mph == 30
 
 
 def test_nothing_is_pushed_without_an_endpoint(monkeypatch):
     monkeypatch.delenv("IOT_ENDPOINT", raising=False)
-    push._iot.cache_clear()
-    main.store.assign("tracker1", "car1")
+    live_updates._iot_client.cache_clear()
+    database.assign_tracker("tracker1", "car1")
     assert handler(reading(), None) == {"accepted": 1}      # saved as usual
-    assert push._iot() is None                               # and nothing tried to reach IoT Core
+    assert live_updates._iot_client() is None                               # and nothing tried to reach IoT Core

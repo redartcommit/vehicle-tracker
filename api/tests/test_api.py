@@ -1,16 +1,17 @@
 import pytest
 from fastapi.testclient import TestClient
 
-from app import main
-from app.models import Reading
+from app.handlers import api
+from app.logic.readings import Reading
+from app.services.database import database
 from conftest import ADMIN
 
-client = TestClient(main.app)
+client = TestClient(api.app)
 
 
 @pytest.fixture(autouse=True)
-def fresh_store():
-    main.store.add_vehicle("car1")
+def one_vehicle():
+    database.add_vehicle("car1")
 
 
 def reading(ts="2026-11-23T12:00:00Z", device_id="tracker1", **extra):
@@ -19,7 +20,7 @@ def reading(ts="2026-11-23T12:00:00Z", device_id="tracker1", **extra):
 
 def send(body, vehicle_id="car1"):
     """Save a vehicle's readings, as the MQTT ingest Lambda does once it knows which car the tracker is in."""
-    main.store.save(vehicle_id, [Reading.model_validate(r) for r in (body if isinstance(body, list) else [body])])
+    database.save_readings(vehicle_id, [Reading.model_validate(r) for r in (body if isinstance(body, list) else [body])])
 
 
 def test_health():
@@ -40,9 +41,9 @@ def test_batch_returns_latest():
 
 
 def test_get_all_vehicles():
-    r = client.get("/vehicles", headers=ADMIN)
-    assert r.status_code == 200
-    vehicles = r.json()["data"]["vehicles"]
+    response = client.get("/vehicles", headers=ADMIN)
+    assert response.status_code == 200
+    vehicles = response.json()["data"]["vehicles"]
     assert [v["id"] for v in vehicles] == ["car1"]
     assert vehicles[0]["createdAt"]
 
@@ -74,10 +75,10 @@ def test_health_needs_no_sign_in():
 
 
 def test_vehicles_lists_each_car_once():
-    main.store.add_vehicle("car1")   # added again: still one entry
-    main.store.add_vehicle("car2")
-    r = client.get("/vehicles", headers=ADMIN)
-    assert [v["id"] for v in r.json()["data"]["vehicles"]] == ["car2", "car1"]   # newest registered first
+    database.add_vehicle("car1")   # added again: still one entry
+    database.add_vehicle("car2")
+    response = client.get("/vehicles", headers=ADMIN)
+    assert [v["id"] for v in response.json()["data"]["vehicles"]] == ["car2", "car1"]   # newest registered first
 
 
 def test_location_is_newest_even_if_sent_out_of_order():
@@ -97,8 +98,8 @@ def test_faults_skips_readings_without_codes():
 def test_faults_respects_limit():
     batch = [reading(f"2026-11-23T12:0{m}:00Z", fault_codes=["P0420"]) for m in range(3)]
     send(batch)
-    r = client.get("/vehicles/car1/faults?limit=2", headers=ADMIN)
-    assert len(r.json()["data"]["faults"]) == 2
+    response = client.get("/vehicles/car1/faults?limit=2", headers=ADMIN)
+    assert len(response.json()["data"]["faults"]) == 2
 
 
 def test_status_returns_latest_full_reading():
@@ -117,8 +118,8 @@ def test_status_unknown_vehicle_is_404():
 
 
 def test_vehicles_include_the_vin_and_tracker():
-    main.store.add_vehicle("car2")                      # registered, but no tracker in it yet
-    main.store.assign("tracker1", "car1", vin="W1KAF4GB3NR000000")
+    database.add_vehicle("car2")                      # registered, but no tracker in it yet
+    database.assign_tracker("tracker1", "car1", vin="W1KAF4GB3NR000000")
     vehicles = client.get("/vehicles", headers=ADMIN).json()["data"]["vehicles"]
     assert {v["id"]: (v["vin"], v["deviceId"]) for v in vehicles} == {
         "car1": ("W1KAF4GB3NR000000", "tracker1"), "car2": (None, None)}

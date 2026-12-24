@@ -1,5 +1,5 @@
 # ---------- Amazon Cognito: sign-in for people (the dashboard and Claude) ----------
-# Devices prove who they are with certificates (iot.tf). People sign in here and get tokens instead.
+# Trackers prove who they are with certificates (ingest.tf). People sign in here and get tokens instead.
 
 variable "login_domain_prefix" {
   description = "Prefix for the hosted sign-in page; must be unique in us-east-1"
@@ -53,7 +53,7 @@ resource "aws_cognito_user_pool_domain" "login" {
   user_pool_id = aws_cognito_user_pool.people.id
 }
 
-# Admins see every car. Everyone else sees only the cars they own.
+# Admins see every vehicle. Everyone else sees only the ones they own.
 resource "aws_cognito_user_group" "admins" {
   name         = "admins"
   user_pool_id = aws_cognito_user_pool.people.id

@@ -10,7 +10,7 @@ import argparse
 
 import boto3
 
-from fleet import owner_id_for, store
+from fleet import database, owner_id_for
 
 
 def main():
@@ -29,8 +29,8 @@ def main():
         raise SystemExit(f"No tracker named {args.device_id}. Provision it first.")
 
     owner_id = owner_id_for(args.owner) if args.owner else None
-    store.add_vehicle(args.vehicle_id, vin=args.vin, owner_id=owner_id)
-    moved = store.assign(args.device_id, args.vehicle_id, vin=args.vin)
+    database.add_vehicle(args.vehicle_id, vin=args.vin, owner_id=owner_id)
+    moved = database.assign_tracker(args.device_id, args.vehicle_id, vin=args.vin)
     print(f"{args.device_id} {'is now' if moved else 'was already'} in {args.vehicle_id}"
           + (f", owned by {args.owner}" if args.owner else ""))
 

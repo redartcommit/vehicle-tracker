@@ -1,22 +1,23 @@
+"""What a tracker sends, and what apps get back."""
 from datetime import datetime
 
 from pydantic import BaseModel, Field
 
 
-class Stat(BaseModel):
+class Measurement(BaseModel):
     """One value and the moment it was measured."""
     value: float
     time: datetime
 
 
-# The values worth remembering while the engine is off. Speed and rpm aren't: an old speed would be misleading.
-REMEMBERED = ("fuel_pct", "battery_v", "odometer_mi")
+# Worth repeating while the engine is off. Speed and rpm aren't: an old speed would be misleading.
+REMEMBERED_FIELDS = ("fuel_pct", "battery_v", "odometer_mi")
 
 
 class Reading(BaseModel):
     """What a tracker sends. Anything that doesn't fit this is dropped."""
     device_id: str = Field(min_length=1, max_length=64)
-    ts: datetime                                   # ISO 8601, e.g. 2026-11-10T14:05:12Z
+    ts: datetime
     lat: float = Field(ge=-90, le=90)
     lon: float = Field(ge=-180, le=180)
     speed_mph: float | None = Field(default=None, ge=0, le=200)
@@ -31,16 +32,16 @@ class Reading(BaseModel):
     fuel_rate_gph: float | None = Field(default=None, ge=0, le=50)
     car_link: bool | None = None       # is the tracker reaching the car? None = older firmware that doesn't say
     tracker_battery_v: float | None = Field(default=None, ge=0, le=6)   # the board's own battery, not the car's
-    last_known: dict[str, Stat] = {}   # filled in by the ingest Lambda, never by the tracker
+    last_known: dict[str, Measurement] = {}   # filled in by the ingest Lambda, never by the tracker
 
-    def stat(self, name: str) -> Stat | None:
+    def measurement(self, field: str) -> Measurement | None:
         """This reading's own value, or the last one the car gave before it."""
-        value = getattr(self, name)
-        return Stat(value=value, time=self.ts) if value is not None else self.last_known.get(name)
+        value = getattr(self, field)
+        return Measurement(value=value, time=self.ts) if value is not None else self.last_known.get(field)
 
 
 class VehicleStatus(BaseModel):
-    """What the status route returns: the latest reading, shaped for apps."""
+    """The latest reading, shaped for apps."""
     id: str
     vin: str | None
     time: datetime
@@ -60,14 +61,26 @@ class VehicleStatus(BaseModel):
     statTimes: dict[str, datetime] = {}   # when fuel, battery and odometer were each measured
 
     @classmethod
-    def from_reading(cls, vehicle_id: str, r: Reading) -> "VehicleStatus":
-        stats = {"fuelPercent": r.stat("fuel_pct"), "batteryVolts": r.stat("battery_v"), "odometerMiles": r.stat("odometer_mi")}
+    def from_reading(cls, vehicle_id: str, reading: Reading) -> "VehicleStatus":
+        measurements = {
+            "fuelPercent": reading.measurement("fuel_pct"),
+            "batteryVolts": reading.measurement("battery_v"),
+            "odometerMiles": reading.measurement("odometer_mi"),
+        }
         return cls(
-            id=vehicle_id, vin=r.vin, time=r.ts,
-            latitude=r.lat, longitude=r.lon,
-            speedMph=r.speed_mph, rpm=r.rpm, coolantC=r.coolant_c,
-            **{name: stat.value if stat else None for name, stat in stats.items()},
-            faultCodes=r.fault_codes, onBattery=r.on_battery, fuelRateGph=r.fuel_rate_gph,
-            trackerBatteryVolts=r.tracker_battery_v, carLink=r.car_link,
-            statTimes={name: stat.time for name, stat in stats.items() if stat},
+            id=vehicle_id,
+            vin=reading.vin,
+            time=reading.ts,
+            latitude=reading.lat,
+            longitude=reading.lon,
+            speedMph=reading.speed_mph,
+            rpm=reading.rpm,
+            coolantC=reading.coolant_c,
+            faultCodes=reading.fault_codes,
+            onBattery=reading.on_battery,
+            fuelRateGph=reading.fuel_rate_gph,
+            trackerBatteryVolts=reading.tracker_battery_v,
+            carLink=reading.car_link,
+            statTimes={name: measured.time for name, measured in measurements.items() if measured},
+            **{name: measured.value if measured else None for name, measured in measurements.items()},
         )

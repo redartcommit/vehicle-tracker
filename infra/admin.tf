@@ -3,20 +3,20 @@
 # The code checks that the caller is a signed-in member of the "admins" group.
 
 module "admin" {
-  source  = "./modules/lambda"
-  project = local.project
-  name    = "admin"
-  handler = "app.admin.handler"
-  bundle  = data.archive_file.lambda
-  timeout = 15
-  memory  = 512
+  source          = "./modules/lambda"
+  project         = local.project
+  name            = "admin"
+  handler         = "app.handlers.admin.handler"
+  bundle          = data.archive_file.lambda
+  timeout_seconds = 15
+  memory_mb       = 512
 
   environment = merge(local.tables, local.dashboard_sign_in, {
     USER_POOL_ID = aws_cognito_user_pool.people.id
   })
 
   permissions = [
-    { # list the cars and trackers; make a car, set its owner, put a tracker in it
+    { # list the vehicles and trackers; make a vehicle, set its owner, put a tracker in it
       actions   = ["dynamodb:Scan", "dynamodb:GetItem", "dynamodb:UpdateItem"]
       resources = [aws_dynamodb_table.vehicles.arn, aws_dynamodb_table.devices.arn]
     },

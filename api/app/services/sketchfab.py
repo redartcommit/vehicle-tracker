@@ -7,26 +7,28 @@ import urllib.request
 
 from fastapi import HTTPException
 
+MODEL_ID = re.compile(r"[0-9a-f]{32}")
 
-def download_link(uid: str) -> dict:
+
+def get_download_link(model_id: str) -> dict:
     """Swap a model ID for a temporary download link."""
     token = os.environ.get("SKETCHFAB_TOKEN")
     if not token:
         raise HTTPException(503, "Sketchfab token not configured")
-    if not re.fullmatch(r"[0-9a-f]{32}", uid):
+    if not MODEL_ID.fullmatch(model_id):
         raise HTTPException(422, "not a Sketchfab model ID")
 
-    request = urllib.request.Request(f"https://api.sketchfab.com/v3/models/{uid}/download",
+    request = urllib.request.Request(f"https://api.sketchfab.com/v3/models/{model_id}/download",
                                      headers={"Authorization": f"Token {token}"})
     try:
         with urllib.request.urlopen(request, timeout=8) as response:
-            links = json.load(response)
-    except urllib.error.HTTPError as e:
-        raise HTTPException(502, f"Sketchfab answered {e.code}") from e
-    except urllib.error.URLError as e:
-        raise HTTPException(502, "couldn't reach Sketchfab") from e
+            downloads = json.load(response)
+    except urllib.error.HTTPError as error:
+        raise HTTPException(502, f"Sketchfab answered {error.code}") from error
+    except urllib.error.URLError as error:
+        raise HTTPException(502, "couldn't reach Sketchfab") from error
 
-    link = links.get("glb") or links.get("gltf")
-    if not link:
+    download = downloads.get("glb") or downloads.get("gltf")
+    if not download:
         raise HTTPException(502, "that model has no download")
-    return {"url": link["url"], "size": link.get("size")}
+    return {"url": download["url"], "size": download.get("size")}

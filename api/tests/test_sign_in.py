@@ -4,17 +4,18 @@ import pytest
 from cryptography.hazmat.primitives.asymmetric import rsa
 from fastapi.testclient import TestClient
 
-from app import main
-from app.models import Reading
+from app.handlers import api
+from app.logic.readings import Reading
+from app.services.database import database
 from conftest import token
 
-client = TestClient(main.app)
+client = TestClient(api.app)
 
 
 @pytest.fixture(autouse=True)
 def setup():
-    main.store.add_vehicle("car1")
-    main.store.save("car1", [Reading(device_id="tracker1", ts="2026-11-23T12:00:00Z", lat=27.95, lon=-82.46)])
+    database.add_vehicle("car1")
+    database.save_readings("car1", [Reading(device_id="tracker1", ts="2026-11-23T12:00:00Z", lat=27.95, lon=-82.46)])
 
 
 def test_me_says_who_you_are():
@@ -29,7 +30,7 @@ def test_admin_sees_any_car_and_the_list():
 
 
 def test_owner_sees_only_their_own_cars():
-    main.store.add_vehicle("car2", owner_id="user-1")   # user-1 owns car2, not car1
+    database.add_vehicle("car2", owner_id="user-1")   # user-1 owns car2, not car1
     assert client.get("/vehicles/car2/status", headers=token()).status_code == 404   # allowed in, just no readings yet
     assert client.get("/vehicles/car1/status", headers=token()).status_code == 403
     assert client.get("/vehicles/nope/status", headers=token()).status_code == 403   # can't tell a missing car from someone else's
@@ -42,7 +43,7 @@ def test_signed_in_with_no_cars_sees_an_empty_list():
 
 
 def test_admin_list_shows_every_car():
-    main.store.add_vehicle("car2", owner_id="someone-else")
+    database.add_vehicle("car2", owner_id="someone-else")
     listed = client.get("/vehicles", headers=token(["admins"])).json()["data"]["vehicles"]
     assert sorted(v["id"] for v in listed) == ["car1", "car2"]
 
@@ -69,6 +70,6 @@ def test_token_with_an_audience_is_accepted():
 
 def test_owner_can_get_a_dashboard_ticket_for_their_car_only(monkeypatch):
     monkeypatch.setenv("TICKET_SECRET", "test-secret")
-    main.store.add_vehicle("car2", owner_id="user-1")
+    database.add_vehicle("car2", owner_id="user-1")
     assert client.post("/vehicles/car2/dashboard-ticket", headers=token()).status_code == 200
     assert client.post("/vehicles/car1/dashboard-ticket", headers=token()).status_code == 403

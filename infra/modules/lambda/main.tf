@@ -3,8 +3,8 @@
 variable "project" { type = string }
 variable "name" { type = string } # the Lambda is called <project>-<name>
 variable "handler" { type = string }
-variable "timeout" { type = number } # seconds
-variable "memory" { type = number }  # MB; more memory also means more CPU
+variable "timeout_seconds" { type = number }
+variable "memory_mb" { type = number } # more memory also means more CPU
 
 variable "bundle" {
   description = "The zipped code: an archive_file"
@@ -97,8 +97,8 @@ resource "aws_lambda_function" "function" {
   layers           = var.layers
   filename         = var.bundle.output_path
   source_code_hash = var.bundle.output_base64sha256
-  timeout          = var.timeout
-  memory_size      = var.memory
+  timeout          = var.timeout_seconds
+  memory_size      = var.memory_mb
 
   environment {
     variables = var.environment

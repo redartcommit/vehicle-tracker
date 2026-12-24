@@ -6,7 +6,7 @@ A vehicle a tracker found on its own (a new VIN) starts with no owner, so only a
 """
 import argparse
 
-from fleet import owner_id_for, store
+from fleet import database, owner_id_for
 
 
 def main():
@@ -17,10 +17,10 @@ def main():
 
     owner_id = owner_id_for(args.owner)
     for vehicle_id in args.vehicle_ids:
-        if not store.vehicle(vehicle_id):
-            print(f"{vehicle_id}: no vehicle by that ID, skipped")   # catches typos before they become phantom cars
+        if not database.get_vehicle(vehicle_id):
+            print(f"{vehicle_id}: no vehicle by that ID, skipped")   # a typo must not make a new vehicle
             continue
-        store.add_vehicle(vehicle_id, owner_id=owner_id)
+        database.add_vehicle(vehicle_id, owner_id=owner_id)
         print(f"{vehicle_id}: owned by {args.owner}")
 
 

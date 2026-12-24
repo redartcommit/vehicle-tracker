@@ -15,7 +15,8 @@ import pytest
 from cryptography.hazmat.primitives.asymmetric import rsa
 from moto import mock_aws
 
-from app import auth
+from app.access import sign_in
+from app.services.database import database
 
 ISSUER = "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_test"
 CLIENT = "dashboard-client"
@@ -36,7 +37,11 @@ ADMIN = token(["admins"])   # an admin's headers: may see every car
 def cognito(monkeypatch):
     monkeypatch.setenv("COGNITO_ISSUER", ISSUER)
     monkeypatch.setenv("COGNITO_CLIENT_IDS", CLIENT)
-    monkeypatch.setattr(auth, "signing_key", lambda token, issuer: KEY.public_key())   # skip the JWKS download
+    monkeypatch.setattr(sign_in, "signing_key", lambda token, issuer: KEY.public_key())   # skip the JWKS download
+
+
+def owner_of(vehicle_id):
+    return database.get_vehicle(vehicle_id).get("owner_id")
 
 
 def table(name, hash_key, range_key=None, indexes=None):
@@ -53,7 +58,7 @@ def table(name, hash_key, range_key=None, indexes=None):
 
 @pytest.fixture(autouse=True)
 def tables():
-    """Fresh, empty tables for every test, with the same keys and indexes as infra/main.tf."""
+    """Fresh, empty tables for every test, with the same keys and indexes as infra/database.tf."""
     with mock_aws():
         table(TELEMATICS, "vehicle_id", "ts")
         table(VEHICLES, "vehicle_id", indexes={"by_owner": "owner_id", "by_vin": "vin"})
