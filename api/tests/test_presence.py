@@ -22,7 +22,7 @@ def pushed(monkeypatch):
     main.store.reset()
     main.store.assign("tracker1", "car1")
     iot.handler({"device_id": "tracker1", "ts": "2026-12-23T15:00:00Z", "lat": 27.95, "lon": -82.46,
-                 "tracker_battery_v": 3.9, "topic_device": "tracker1"}, None)
+                 "tracker_battery_v": 3.9, "car_link": False, "topic_device": "tracker1"}, None)
     monkeypatch.setattr(live, "_iot", lambda: FakeIot())
     return sent
 
@@ -38,7 +38,7 @@ def status():
 
 def test_not_known_until_the_first_event():
     assert status()["tracker"] == {"id": "tracker1", "online": None, "since": None}
-    assert status()["trackerBatteryVolts"] == 3.9
+    assert status()["trackerBatteryVolts"] == 3.9 and status()["carLink"] is False
 
 
 def test_going_silent_shows_offline_and_tells_the_dashboard(pushed):

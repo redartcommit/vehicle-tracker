@@ -94,6 +94,8 @@ def format_tracker(d: dict) -> str:
         lines.append(f"Tracker: {'online' if tracker['online'] else 'offline'} since {tracker['since']}")
     if volts is not None:
         lines.append(f"Tracker battery: {volts} V")
+    if d.get("carLink") is False:
+        lines.append("Car link: the tracker can't reach the car's OBD adapter")    
     return "".join("\n" + line for line in lines)
 
 

@@ -57,7 +57,7 @@ def test_every_reading_field_survives_the_round_trip(store):
         fuel_pct=13.3, battery_v=14.7, odometer_mi=53654.8,
         vin="WP0ZZZ99ZTS390000",
         fault_codes=["P0420"], on_battery=True, fuel_rate_gph=0.4,
-        tracker_battery_v=3.91,
+        tracker_battery_v=3.91, car_link=True,
         last_known={"fuel_pct": {"value": 14.1, "time": "2026-12-03T12:00:00Z"}},
     )
     # Guard: if a field is added to Reading, it must be added to this sample too.
