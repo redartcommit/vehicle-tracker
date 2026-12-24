@@ -7,6 +7,7 @@ struct GpsFix {
   bool valid;
   double lat;
   double lon;
+  float speedMph;
   String ts;   // UTC, ISO 8601, like the API's ts: 2026-12-04T20:38:00Z
 };
 

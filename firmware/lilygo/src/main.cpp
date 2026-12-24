@@ -6,12 +6,13 @@
 #include "obd.h"
 #include "modem.h"
 #include "gps.h"
+#include "battery.h"
 #include "uplink.h"
 #include "aws_root_ca.h"
 #include "secrets.h"
 
 
-String vin;              // read once at startup; it never changes
+String vin;              // read each time the OBD adapter connects
 bool iotUp = false;      // true while the board is connected to AWS IoT Core
 uint32_t lastRetry = 0;  // when we last tried to reconnect
 
@@ -51,17 +52,12 @@ void setup() {
     Serial.println("\nWiFi connected: " + WiFi.localIP().toString());
   }
 
-  // 1. Network first. None of this needs the car, so the tracker comes online before the ELM answers.
+  // Network first. The car comes next, in loop(): it isn't waited for here, so the tracker works even without it.
   modemPowerOn();
   gpsOn();
   iotUp = goOnline();
   lastRetry = millis();
   Serial.println(iotUp ? "AWS IoT: connected" : "AWS IoT: FAILED, will keep trying");
-
-  // 2. Then the car.
-  elmConnect();
-  vin = readVin();
-  Serial.println("VIN: " + (vin.length() ? vin : String("not available")));
 }
 
 // ---------- Loop: runs forever ----------
@@ -73,6 +69,8 @@ uint32_t lastQueued = 0;
 float values[16];       // latest value per PIDS row (slow rows keep their last value)
 String faults[8];       // latest stored fault codes
 int faultCount = 0;
+bool carLink = false;   // is the OBD adapter answering?
+bool vinRead = false;   // has this car told us its VIN yet?
 
 // The latest value of one PIDS row, by name. NAN if the car hasn't answered.
 float latest(const char* name) {
@@ -80,27 +78,39 @@ float latest(const char* name) {
   return NAN;
 }
 
-void loop() {
-  elmKeepAlive();   // reconnect first if the ELM stopped answering
-
+// Ask the car for everything: fast rows every pass; slow rows, fault codes and VIN only on a slow turn.
+void readCar() {
   bool slowTurn = firstPass || millis() - lastSlow >= SLOW_MS;
 
-  // Fast rows every pass; slow rows only on a slow turn.
   for (int i = 0; i < PID_COUNT; i++) {
     if (PIDS[i].slow && !slowTurn) continue;
     values[i] = readValue(PIDS[i]);
     Serial.printf("%s %.1f | ", PIDS[i].name, values[i]);
   }
   Serial.println();
+  if (!slowTurn) return;
 
-  if (slowTurn) {
+  // With the ignition off the car doesn't answer. That isn't "no faults", so keep the codes we have.
+  if (!isnan(latest("rpm"))) {
     faultCount = readDtcs("03", faults, 8);
     printCodes("stored codes", faults, faultCount);
     String pending[8];
     printCodes("pending codes", pending, readDtcs("07", pending, 8));
-    lastSlow = millis();
-    firstPass = false;
   }
+  if (!vinRead) {
+    String answer = readVin();
+    if (answer.length()) { vin = answer; vinRead = true; Serial.println("VIN: " + vin); }
+  }
+  lastSlow = millis();
+  firstPass = false;
+}
+
+void loop() {
+  bool wasLinked = carLink;
+  carLink = elmReady();
+  if (carLink && !wasLinked) { firstPass = true; vinRead = false; }   // just connected: read everything, and check which car this is
+  if (carLink) readCar();
+  else for (float& v : values) v = NAN;   // can't reach the car, so nothing we have is current
 
   GpsFix gps = readGps();
   if (gps.valid) Serial.printf("GPS %.6f, %.6f at %s\n", gps.lat, gps.lon, gps.ts.c_str());
@@ -108,10 +118,12 @@ void loop() {
 
   // Queue a reading: about once a second while the engine runs or the car moves, once a minute when parked.
   // No GPS fix = nothing to send (lat/lon are required).
-  bool active = latest("rpm") > 0 || latest("speed_mph") > DRIVING_MPH;   // NAN (car not answering) counts as parked
-  if (millis() - lastQueued >= (active ? SEND_ACTIVE_MS : SEND_PARKED_MS)) {
+  bool active = latest("rpm") > 0 || latest("speed_mph") > DRIVING_MPH   // NAN (car not answering) counts as parked...
+                || (!carLink && gps.speedMph > GPS_MOVING_MPH);          // ...unless GPS says it's moving
+  bool linkChanged = carLink != wasLinked;                               // say so right away
+  if (linkChanged || millis() - lastQueued >= (active ? SEND_ACTIVE_MS : SEND_PARKED_MS)) {
     lastQueued = millis();
-    if (gps.valid) queueReading(gps, values, faults, faultCount);
+    if (gps.valid) queueReading(gps, values, faults, faultCount, carLink, readBattery());
     else Serial.println("Not sending: waiting for GPS fix");
   }
 

@@ -86,39 +86,38 @@ static void linkWrite(const String& s) {
 
 // ---------- Talking to the ELM327 (same as before, on top of the link) ----------
 
-// Connect and make sure the ELM327 actually answers. Keeps trying until it does.
-void elmConnect() {
-  while (true) {
-    if (linkOpen()) {
-      String version = sendCommand("ATZ", 3000);   // reset, replies with its version
-      if (version.indexOf("ELM") >= 0) {
-        Serial.println("Connected to ELM: " + version);
-        sendCommand("ATE0");                       // echo off
-        sendCommand("ATS1");                       // spaces between bytes
-        sendCommand("ATSP0");                      // pick the car's protocol automatically
-        sendCommand("0100", 8000);                 // first request: give it time to find the protocol
-        missed = 0;
-        return;
-      }
-      Serial.println("ELM didn't answer, retrying...");
-    } else {
-      Serial.println("ELM not reachable, retrying...");
-    }
-    delay(2000);
-  }
+// One try at connecting: open the link, and make sure the ELM327 actually answers.
+static bool elmConnect() {
+  if (!linkOpen()) { Serial.println("ELM not reachable"); return false; }
+  String version = sendCommand("ATZ", 3000);   // reset, replies with its version
+  if (version.indexOf("ELM") < 0) { Serial.println("ELM didn't answer"); return false; }
+
+  Serial.println("Connected to ELM: " + version);
+  sendCommand("ATE0");                         // echo off
+  sendCommand("ATS1");                         // spaces between bytes
+  sendCommand("ATSP0");                        // pick the car's protocol automatically
+  sendCommand("0100", 8000);                   // first request: give it time to find the protocol
+  missed = 0;
+  return true;
 }
 
-// Call at the top of loop(): reconnect if the link dropped
-// or 3 replies in a row came back empty.
-void elmKeepAlive() {
-  if (!linkConnected() || missed >= 3) {
-    Serial.println("ELM connection lost, reconnecting...");
-    elmConnect();
-  }
+bool elmReady() {
+  static bool ready = false;
+  static uint32_t lastTry = 0;
+
+  if (ready && linkConnected() && missed < 3) return true;
+  if (ready) Serial.println("ELM connection lost");
+  ready = false;
+
+  if (lastTry && millis() - lastTry < ELM_RETRY_MS) return false;
+  ready = elmConnect();
+  lastTry = millis();
+  return ready;
 }
 
 // Send a command and read until the ELM327's '>' prompt.
 String sendCommand(const String& cmd, uint32_t timeoutMs) {
+  if (!linkConnected()) { missed++; return ""; }   // no link: don't sit waiting for an answer
   while (linkAvailable()) linkRead();   // clear old bytes
   linkWrite(cmd + "\r");                // ELM327 expects a carriage return
   String reply;

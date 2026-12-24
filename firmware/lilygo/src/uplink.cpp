@@ -1,4 +1,5 @@
 #include <ArduinoJson.h>
+#include "config.h"
 #include "secrets.h"   // DEVICE_ID (made by provision_device.py)
 #include "obd.h"
 #include "modem.h"
@@ -27,7 +28,7 @@ static void addToBacklog(const String& reading) {
 
 // ---------- Sending ----------
 
-void queueReading(const GpsFix& gps, const float* values, const String* faults, int faultCount) {
+void queueReading(const GpsFix& gps, const float* values, const String* faults, int faultCount, bool carLink, float batteryV) {
   // Build the JSON reading, the same shape the API's Reading model checks
   JsonDocument doc;
   doc["device_id"] = DEVICE_ID;
@@ -40,7 +41,10 @@ void queueReading(const GpsFix& gps, const float* values, const String* faults, 
   }
   JsonArray codes = doc["fault_codes"].to<JsonArray>();
   for (int i = 0; i < faultCount; i++) codes.add(faults[i]);
-  doc["on_battery"] = false;
+  doc["car_link"] = carLink;
+  if (!carLink && gps.speedMph > GPS_MOVING_MPH) doc["speed_mph"] = gps.speedMph;   // the car can't say how fast it's going, but GPS can
+  doc["on_battery"] = !isnan(batteryV);
+  if (!isnan(batteryV)) doc["tracker_battery_v"] = round(batteryV * 100) / 100;
   if (vin.length() == 17) doc["vin"] = vin;   // only send a complete VIN
 
   String reading;
