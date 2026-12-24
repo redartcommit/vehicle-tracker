@@ -3,7 +3,7 @@ import json
 import pytest
 from fastapi.testclient import TestClient
 
-from app import iot, live, main
+from app import iot, main, push
 from app.presence import handler
 from conftest import ADMIN
 
@@ -19,11 +19,10 @@ def pushed(monkeypatch):
         def publish(self, topic, qos, payload):
             sent.append((topic, json.loads(payload)))
 
-    main.store.reset()
     main.store.assign("tracker1", "car1")
     iot.handler({"device_id": "tracker1", "ts": "2026-12-23T15:00:00Z", "lat": 27.95, "lon": -82.46,
                  "tracker_battery_v": 3.9, "car_link": False, "topic_device": "tracker1"}, None)
-    monkeypatch.setattr(live, "_iot", lambda: FakeIot())
+    monkeypatch.setattr(push, "_iot", lambda: FakeIot())
     return sent
 
 

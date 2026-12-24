@@ -10,7 +10,6 @@ PEOPLE = [{"userId": "user-1", "email": "one@example.com", "admin": False, "stat
 
 @pytest.fixture(autouse=True)
 def setup(monkeypatch):
-    main.store.reset()
     main.store.add_vehicle("car1", owner_id="user-1")
     main.store.add_device("tracker1")
     monkeypatch.setattr(people, "everyone", lambda: PEOPLE)

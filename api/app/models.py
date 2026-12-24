@@ -1,16 +1,20 @@
 from datetime import datetime
+
 from pydantic import BaseModel, Field
 
-# One value and the moment it was measured.
+
 class Stat(BaseModel):
+    """One value and the moment it was measured."""
     value: float
     time: datetime
+
 
 # The values worth remembering while the engine is off. Speed and rpm aren't: an old speed would be misleading.
 REMEMBERED = ("fuel_pct", "battery_v", "odometer_mi")
 
-# what a valid reading looks like.
+
 class Reading(BaseModel):
+    """What a tracker sends. Anything that doesn't fit this is dropped."""
     device_id: str = Field(min_length=1, max_length=64)
     ts: datetime                                   # ISO 8601, e.g. 2026-11-10T14:05:12Z
     lat: float = Field(ge=-90, le=90)
@@ -34,8 +38,9 @@ class Reading(BaseModel):
         value = getattr(self, name)
         return Stat(value=value, time=self.ts) if value is not None else self.last_known.get(name)
 
-# What the status route returns: the latest reading, shaped for apps.
+
 class VehicleStatus(BaseModel):
+    """What the status route returns: the latest reading, shaped for apps."""
     id: str
     vin: str | None
     time: datetime
@@ -56,8 +61,7 @@ class VehicleStatus(BaseModel):
 
     @classmethod
     def from_reading(cls, vehicle_id: str, r: Reading) -> "VehicleStatus":
-        fuel, battery, odometer = (r.stat(name) for name in REMEMBERED)
-        stats = {"fuelPercent": fuel, "batteryVolts": battery, "odometerMiles": odometer}
+        stats = {"fuelPercent": r.stat("fuel_pct"), "batteryVolts": r.stat("battery_v"), "odometerMiles": r.stat("odometer_mi")}
         return cls(
             id=vehicle_id, vin=r.vin, time=r.ts,
             latitude=r.lat, longitude=r.lon,

@@ -28,10 +28,9 @@ def main():
     except iot.exceptions.ResourceNotFoundException:
         raise SystemExit(f"No tracker named {args.device_id}. Provision it first.")
 
-    fleet = store()
     owner_id = owner_id_for(args.owner) if args.owner else None
-    fleet.add_vehicle(args.vehicle_id, vin=args.vin, owner_id=owner_id)
-    moved = fleet.assign(args.device_id, args.vehicle_id, vin=args.vin)
+    store.add_vehicle(args.vehicle_id, vin=args.vin, owner_id=owner_id)
+    moved = store.assign(args.device_id, args.vehicle_id, vin=args.vin)
     print(f"{args.device_id} {'is now' if moved else 'was already'} in {args.vehicle_id}"
           + (f", owned by {args.owner}" if args.owner else ""))
 

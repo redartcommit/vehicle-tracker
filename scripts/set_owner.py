@@ -15,13 +15,12 @@ def main():
     parser.add_argument("--owner", metavar="EMAIL", required=True, help="the owner's sign-in email")
     args = parser.parse_args()
 
-    fleet = store()
     owner_id = owner_id_for(args.owner)
     for vehicle_id in args.vehicle_ids:
-        if not fleet.vehicle(vehicle_id):
+        if not store.vehicle(vehicle_id):
             print(f"{vehicle_id}: no vehicle by that ID, skipped")   # catches typos before they become phantom cars
             continue
-        fleet.add_vehicle(vehicle_id, owner_id=owner_id)
+        store.add_vehicle(vehicle_id, owner_id=owner_id)
         print(f"{vehicle_id}: owned by {args.owner}")
 
 

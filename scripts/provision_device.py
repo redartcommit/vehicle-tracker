@@ -91,11 +91,10 @@ def main():
                         help="retire this device's old certificates after making a new one")
     args = parser.parse_args()
 
-    fleet = store()
     iot = boto3.client("iot")
     single = len(args.device_ids) == 1
     for device_id in args.device_ids:
-        fleet.add_device(device_id)
+        store.add_device(device_id)
         identity = make_iot_identity(iot, device_id, args.replace)
         name = "secrets.h" if single else f"secrets_{device_id}.h"
         path = write_secrets(device_id, identity, name)

@@ -10,7 +10,6 @@ client = TestClient(main.app)
 
 @pytest.fixture(autouse=True)
 def fresh_store():
-    main.store.reset()
     main.store.add_vehicle("car1")
 
 

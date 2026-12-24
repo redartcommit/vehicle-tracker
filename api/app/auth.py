@@ -12,7 +12,14 @@ from dataclasses import dataclass
 from functools import lru_cache
 
 import jwt
-from fastapi import HTTPException
+
+
+class SignInError(Exception):
+    """Why a token was turned away, with the HTTP status that says so."""
+
+    def __init__(self, status: int, reason: str):
+        super().__init__(reason)
+        self.status = status
 
 
 @dataclass(frozen=True)
@@ -40,7 +47,7 @@ def caller_from_token(token: str) -> Caller:
     issuer = os.environ.get("COGNITO_ISSUER")
     client_ids = [c for c in os.environ.get("COGNITO_CLIENT_IDS", "").split(",") if c]
     if not issuer or not client_ids:
-        raise HTTPException(503, "sign-in not configured")
+        raise SignInError(503, "sign-in not configured")
     try:
         claims = jwt.decode(
             token,
@@ -52,9 +59,9 @@ def caller_from_token(token: str) -> Caller:
             options={"require": ["exp", "iss", "sub", "token_use", "client_id"], "verify_aud": False},
         )
     except jwt.PyJWKClientConnectionError as e:
-        raise HTTPException(503, "couldn't reach the sign-in service") from e
+        raise SignInError(503, "couldn't reach the sign-in service") from e
     except (jwt.InvalidTokenError, jwt.PyJWKClientError) as e:
-        raise HTTPException(401, "sign-in token is invalid or expired") from e
+        raise SignInError(401, "sign-in token is invalid or expired") from e
     if claims["token_use"] != "access" or claims["client_id"] not in client_ids:
-        raise HTTPException(401, "not an access token for this API")
+        raise SignInError(401, "not an access token for this API")
     return Caller(user_id=claims["sub"], is_admin="admins" in claims.get("cognito:groups", []))

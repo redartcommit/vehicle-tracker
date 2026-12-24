@@ -2,47 +2,16 @@ from datetime import datetime, timezone
 
 import boto3
 import pytest
-from moto import mock_aws
 
-from app.dynamo_store import DynamoStore, RETENTION_DAYS
+from app import store as store_module
 from app.models import Reading
-
-TELEMATICS = "test-telematics"
-VEHICLES = "test-vehicles"
-DEVICES = "test-devices"
+from app.store import RETENTION_DAYS
+from conftest import TELEMATICS, VEHICLES
 
 
 @pytest.fixture
-def store(monkeypatch):
-    # Fake credentials so nothing can ever reach the real AWS account.
-    monkeypatch.setenv("AWS_ACCESS_KEY_ID", "testing")
-    monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", "testing")
-    monkeypatch.setenv("AWS_SESSION_TOKEN", "testing")
-    monkeypatch.setenv("AWS_DEFAULT_REGION", "us-east-1")
-    monkeypatch.delenv("AWS_PROFILE", raising=False)
-
-    with mock_aws():
-        db = boto3.resource("dynamodb")
-        # Same keys and indexes as infra/main.tf.
-        table(db, TELEMATICS, "vehicle_id", "ts")
-        table(db, VEHICLES, "vehicle_id", indexes={"by_owner": "owner_id", "by_vin": "vin"})
-        table(db, DEVICES, "device_id")
-        yield DynamoStore(TELEMATICS, VEHICLES, DEVICES)
-
-
-def table(db, name, hash_key, range_key=None, indexes=None):
-    keys = [hash_key] + ([range_key] if range_key else [])
-    extra = {}
-    if indexes:
-        extra["GlobalSecondaryIndexes"] = [
-            {"IndexName": index, "KeySchema": [{"AttributeName": attr, "KeyType": "HASH"}],
-             "Projection": {"ProjectionType": "ALL"}} for index, attr in indexes.items()]
-    db.create_table(
-        TableName=name,
-        KeySchema=[{"AttributeName": k, "KeyType": t} for k, t in zip(keys, ["HASH", "RANGE"])],
-        AttributeDefinitions=[{"AttributeName": a, "AttributeType": "S"}
-                              for a in keys + list((indexes or {}).values())],
-        BillingMode="PAY_PER_REQUEST", **extra)
+def store():
+    return store_module.store
 
 
 def reading(minute: int, **extra) -> Reading:
@@ -172,9 +141,8 @@ def test_each_vehicle_keeps_its_own_readings(store):
     assert store.latest("car2").lat == 28.0
 
 
-def test_mqtt_ingest_moves_the_tracker_on_real_tables(store, monkeypatch):
+def test_mqtt_ingest_moves_the_tracker(store):
     from app import iot
-    monkeypatch.setattr(iot, "store", store)
     store.add_vehicle("my-car", owner_id="user-1")
     store.assign("tracker1", "my-car")   # by hand, VIN not known yet
 
@@ -225,7 +193,7 @@ def test_recent_faults_respects_limit(store):
 def test_readings_between_keeps_the_start_and_drops_the_end(store):
     store.save("car1", [reading(m) for m in range(10)])
     at = lambda minute: datetime(2026, 12, 3, 12, minute, tzinfo=timezone.utc)
-    assert [r.ts.minute for r in store.readings_between("car1", at(3), at(6))] == [3, 4, 5]
+    assert [r.ts.minute for r in store.readings("car1", at(3), at(6))] == [3, 4, 5]
 
 
 def test_daily_totals_live_on_the_vehicle_row_and_leave_the_rest_alone(store):
@@ -257,10 +225,9 @@ def test_all_devices_lists_every_tracker_with_its_car(store):
         ("tracker1", "car1", "WP0ZZZ99ZTS390000"), ("tracker2", None, None)]    
 
 
-def test_last_known_values_survive_while_parked(store, monkeypatch):
+def test_last_known_values_survive_while_parked(store):
     from app import iot
     from app.models import VehicleStatus
-    monkeypatch.setattr(iot, "store", store)
     store.assign("tracker1", "car1")
 
     def send(minute, **values):
@@ -290,3 +257,16 @@ def test_tracker_online_keeps_only_the_newest_change(store):
     assert store.device("tracker1")["online"] is False and store.device("tracker1")["vehicle_id"] == "car1"
     assert store.set_online("some-browser", True, at(6)) is False   # not a tracker: no row is made for it
     assert store.device("some-browser") == {}
+
+
+def test_faults_are_found_without_reading_the_healthy_ones(store):
+    store.save("car1", [reading(0, fault_codes=["P0420"])] + [reading(m) for m in range(1, 40)])
+    asked = []
+    real = store._telematics.query
+    store._telematics.query = lambda **request: asked.append(real(**request)) or asked[-1]
+    try:
+        assert [r.fault_codes for r in store.recent_faults("car1")] == [["P0420"]]
+    finally:
+        del store._telematics.query
+    assert sum(page["ScannedCount"] for page in asked) == 1      # one reading looked at, not forty
+    assert len(store.readings("car1", datetime(2026, 12, 3, tzinfo=timezone.utc))) == 40   # and the copy never shows up as a reading

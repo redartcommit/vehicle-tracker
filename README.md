@@ -19,14 +19,12 @@ Device (ESP32 + SIM7000G + ELM327) -> API Gateway (HTTP API) -> Lambda (FastAPI 
 | GET | /vehicles/{id}/faults | none yet (read key planned) | Recent fault codes |
 | GET | /health | none | Health check |
 
-## Run locally
+## Run the tests
 
     python3.12 -m venv .venv && source .venv/bin/activate
     pip install -r requirements.txt
     cd api
-    echo "DEV_DEVICE_KEY=dev-key" > .env
     pytest -v
-    uvicorn app.main:app --reload --env-file .env
 
 ## Deploy to AWS
 

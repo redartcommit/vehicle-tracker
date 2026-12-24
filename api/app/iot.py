@@ -11,17 +11,16 @@ import hashlib
 import logging
 
 from pydantic import ValidationError
-from .live import publish
-from .main import store
 from .models import REMEMBERED, Reading
-
+from .push import push_reading
+from .store import store
 
 log = logging.getLogger()
 log.setLevel(logging.INFO)
 
 
 def new_vehicle_id(vin: str) -> str:
-    # Made from the VIN, so two readings arriving together make the same vehicle, not two. It doesn't reveal the VIN.
+    """Made from the VIN, so two readings arriving together make the same vehicle, not two. It doesn't reveal the VIN."""
     return "veh-" + hashlib.sha256(vin.encode()).hexdigest()[:8]
 
 
@@ -40,6 +39,7 @@ def vehicle_for(reading: Reading) -> str | None:
         log.info("tracker %s is now in vehicle %s", reading.device_id, vehicle_id)
     return vehicle_id
 
+
 def remember(vehicle_id: str, reading: Reading) -> None:
     """If the car left out fuel, battery or odometer, carry over the last value it gave, with its original time."""
     reading.last_known = {}
@@ -48,9 +48,10 @@ def remember(vehicle_id: str, reading: Reading) -> None:
     if previous:
         reading.last_known = {name: stat for name in missing if (stat := previous.stat(name))}
 
+
 def handler(event, context):
     # IoT Core already checked the certificate, and the policy only lets a device publish on its own topic.
-    # The rule adds that topic's device name as topic_device.
+    # The rule adds the device name from that topic as topic_device.
     device = event.pop("topic_device", None)
     try:
         reading = Reading.model_validate(event)
@@ -67,5 +68,5 @@ def handler(event, context):
         return {"accepted": 0}
     remember(vehicle_id, reading)
     store.save(vehicle_id, [reading])
-    publish(vehicle_id, reading)   # push it to any dashboard watching this car
+    push_reading(vehicle_id, reading)   # push it to any dashboard watching this car
     return {"accepted": 1}

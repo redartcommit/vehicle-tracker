@@ -1,17 +1,16 @@
 """Shared by the scripts: the fleet's tables, and looking up a person in Cognito."""
+import os
 import sys
 from pathlib import Path
 
 import boto3
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "api"))   # reuse the API's own store code
-from app.dynamo_store import DynamoStore  # noqa: E402
-
 PROJECT = "sammy-telemetry"   # the same names Terraform gives the tables and the user pool
+for table in ("telematics", "vehicles", "devices"):
+    os.environ[f"{table.upper()}_TABLE"] = f"{PROJECT}-{table}"
 
-
-def store() -> DynamoStore:
-    return DynamoStore(f"{PROJECT}-telematics", f"{PROJECT}-vehicles", f"{PROJECT}-devices")
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "api"))   # reuse the API's own store code
+from app.store import store  # noqa: E402, F401
 
 
 def owner_id_for(email: str) -> str:

@@ -20,24 +20,24 @@ def latest_trip(readings: list[Reading]) -> dict | None:
         return None
 
     # Walk backward from the newest reading until there's a gap
-    trip = [driving[-1]]
-    for r in reversed(driving[:-1]):
-        if trip[0].ts - r.ts > MAX_GAP:
-            break
-        trip.insert(0, r)
+    first = len(driving) - 1
+    while first > 0 and driving[first].ts - driving[first - 1].ts <= MAX_GAP:
+        first -= 1
+    trip = driving[first:]
+    pairs = list(zip(trip, trip[1:]))   # each reading with the next one
 
     start, end = trip[0], trip[-1]
     # Prefer the car's odometer; fall back to adding up GPS hops while moving
     if start.odometer_mi is not None and end.odometer_mi is not None:
         distance = end.odometer_mi - start.odometer_mi
     else:
-        distance = sum(miles_between(a, b) for a, b in zip(trip, trip[1:]) if b.speed_mph)
+        distance = sum(miles_between(a, b) for a, b in pairs if b.speed_mph)
 
     hours = (end.ts - start.ts).total_seconds() / 3600
     speeds = [r.speed_mph for r in trip if r.speed_mph is not None]
     # Fuel used: each reading's rate times the time until the next reading
     gallons = sum(a.fuel_rate_gph * (b.ts - a.ts).total_seconds() / 3600
-                  for a, b in zip(trip, trip[1:]) if a.fuel_rate_gph is not None)
+                  for a, b in pairs if a.fuel_rate_gph is not None)
     return {
         "startTime": start.ts.isoformat(),
         "endTime": end.ts.isoformat(),

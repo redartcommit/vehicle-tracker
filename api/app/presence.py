@@ -3,12 +3,11 @@
 A tracker that loses signal or runs out of battery can't tell us. IoT Core notices for it: once a tracker has been
 silent for 1.5 times its keep-alive, the broker drops it and announces that on $aws/events/presence/disconnected.
 """
-import json
 import logging
 from datetime import datetime, timezone
 
-from .live import push
-from .main import store, tracker_of
+from .push import push_tracker
+from .store import store
 
 log = logging.getLogger()
 log.setLevel(logging.INFO)
@@ -27,5 +26,5 @@ def handler(event, context):
         log.info("tracker %s %s (%s)", device, kind, reason or "ok")
         vehicle_id = store.device(device).get("vehicle_id")
         if vehicle_id:   # tell any dashboard watching this car
-            push(vehicle_id, json.dumps({"id": vehicle_id, "tracker": tracker_of(vehicle_id)}))
+            push_tracker(vehicle_id, store.tracker_in(store.vehicle(vehicle_id)))
     return {"changed": changed}

@@ -3,32 +3,16 @@
 This is its own small app on its own Lambda, reached at /admin/..., so the main API can stay read-only.
 Every route needs a signed-in admin (a member of the Cognito "admins" group).
 """
-from fastapi import APIRouter, Depends, FastAPI, HTTPException
-from fastapi.middleware.cors import CORSMiddleware
+from fastapi import APIRouter, Depends, HTTPException
 from mangum import Mangum
 from pydantic import BaseModel, Field
 
 from . import people
-from .auth import Caller
-from .live import PLAIN_ID
-from .main import signed_in, store
+from .access import require_admin, web_app
+from .push import PLAIN_ID
+from .store import car_summary, store
 
-app = FastAPI(title="Sammy Telemetry admin", version="0.1.0")
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["https://sammy-telematics.surge.sh", "http://localhost:8000"],
-    allow_methods=["GET", "POST", "PUT"],
-    allow_headers=["authorization", "content-type"],
-    max_age=3600,
-)
-
-
-def require_admin(caller: Caller = Depends(signed_in)) -> Caller:
-    if not caller.is_admin:
-        raise HTTPException(403, "admins only")
-    return caller
-
-
+app = web_app("Sammy Telemetry admin")
 admin = APIRouter(prefix="/admin", dependencies=[Depends(require_admin)])
 
 
@@ -48,8 +32,8 @@ def invite_person(body: Invite):
     """Add a person. Cognito emails them a temporary password and has them choose their own at first sign-in."""
     try:
         return {"data": people.invite(body.email.lower(), admin=body.admin)}
-    except people.AlreadyInvited:
-        raise HTTPException(409, "someone with that email is already invited")
+    except people.AlreadyInvited as e:
+        raise HTTPException(409, "someone with that email is already invited") from e
 
 
 class VehicleEdit(BaseModel):
@@ -76,7 +60,7 @@ def save_vehicle(vehicle_id: str, body: VehicleEdit):
         store.set_owner(vehicle_id, body.owner_id)
     if body.device_id:
         store.assign(body.device_id, vehicle_id, vin=body.vin)   # the tracker leaves whichever car it was in
-    return {"data": next(car for car in store.all_vehicles(limit=1000) if car["id"] == vehicle_id)}
+    return {"data": car_summary(store.vehicle(vehicle_id))}
 
 
 app.include_router(admin)

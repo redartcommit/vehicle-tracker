@@ -7,8 +7,7 @@ and the first run fills in the history.
 import logging
 from datetime import date, datetime, timedelta, timezone
 
-from .dynamo_store import RETENTION_DAYS
-from .main import store
+from .store import RETENTION_DAYS, store
 from .usage import KEEP_DAYS, totals_for
 
 log = logging.getLogger()
@@ -28,7 +27,7 @@ def roll_up(today: date, look_back: int = LOOK_BACK_DAYS) -> int:
         if not missing:
             continue
         for day in missing:
-            daily[day] = totals_for(store, car["id"], date.fromisoformat(day))
+            daily[day] = totals_for(car["id"], date.fromisoformat(day))
         store.save_daily(car["id"], {day: totals for day, totals in daily.items() if day >= oldest_kept})   # drop days past the limit
         stored += len(missing)
     return stored

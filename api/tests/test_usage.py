@@ -75,7 +75,7 @@ def fill(vehicle_id, days_ago, minutes=10):
 
 
 def test_rollup_stores_each_finished_day_once():
-    main.store.reset(); main.store.add_vehicle("car1")
+    main.store.add_vehicle("car1")
     fill("car1", 1); fill("car1", 3)
     today = datetime.now(timezone.utc).date()
     assert roll_up(today, look_back=5) == 5                                         # five finished days, driven or not
@@ -85,7 +85,7 @@ def test_rollup_stores_each_finished_day_once():
 
 
 def test_rollup_drops_days_older_than_the_limit():
-    main.store.reset(); main.store.add_vehicle("car1")
+    main.store.add_vehicle("car1")
     today = datetime.now(timezone.utc).date()
     main.store.save_daily("car1", {str(today - timedelta(days=200)): {"trips": 1}, str(today - timedelta(days=40)): {"trips": 1}})
     roll_up(today, look_back=2)
@@ -93,7 +93,7 @@ def test_rollup_drops_days_older_than_the_limit():
 
 
 def test_usage_route_reads_stored_days_and_adds_today():
-    main.store.reset(); main.store.add_vehicle("car1")
+    main.store.add_vehicle("car1")
     fill("car1", 2); fill("car1", 10)
     today = datetime.now(timezone.utc).date()
     main.store.save("car1", [Reading(device_id="tracker1", ts=datetime.now(timezone.utc) - timedelta(seconds=s), lat=27.9, lon=-82.4, rpm=800, speed_mph=0)

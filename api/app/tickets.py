@@ -23,10 +23,10 @@ def _sign(facts: str) -> str:
     return _b64(hmac.new(secret, facts.encode(), hashlib.sha256).digest())
 
 
-def make_ticket(device_id: str, minutes: int = TICKET_MINUTES) -> tuple[str, int]:
+def make_ticket(vehicle_id: str, minutes: int = TICKET_MINUTES) -> tuple[str, int]:
     """Return (ticket, expiry as a Unix time)."""
     expires = int(time.time()) + minutes * 60
-    facts = _b64(json.dumps({"v": device_id, "exp": expires}).encode())
+    facts = _b64(json.dumps({"v": vehicle_id, "exp": expires}).encode())
     return f"{facts}.{_sign(facts)}", expires
 
 

@@ -11,9 +11,6 @@ def send(minute=0, **extra):
     return handler({**reading, "topic_device": "tracker1"}, None)
 
 
-def setup_function():
-    main.store.reset()
-
 
 def test_new_vin_makes_a_vehicle_and_saves_under_it():
     assert send(vin=MY_VIN, speed_mph=30) == {"accepted": 1}

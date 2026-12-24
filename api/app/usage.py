@@ -7,6 +7,7 @@ Only today, which isn't over yet, is worked out on request. Days are UTC days.
 from datetime import date, datetime, time, timedelta, timezone
 
 from .models import Reading
+from .store import store
 from .trips import MAX_GAP, miles_between
 
 IDLE_MPH = 1.0   # engine running at or under this speed counts as idling
@@ -49,11 +50,11 @@ def day_totals(readings: list[Reading], start: datetime, end: datetime) -> dict:
             "fuel_gallons": round(fuel, 3), "idle_fuel_gallons": round(idle_fuel, 3), "fuel_hours": round(fuel_hours, 4)}
 
 
-def totals_for(store, vehicle_id: str, day: date) -> dict:
+def totals_for(vehicle_id: str, day: date) -> dict:
     """One vehicle's totals for one UTC day, straight from its readings."""
     start = datetime.combine(day, time.min, tzinfo=timezone.utc)
     end = start + timedelta(days=1)
-    return day_totals(store.readings_between(vehicle_id, start - MAX_GAP, end + MAX_GAP), start, end)
+    return day_totals(store.readings(vehicle_id, start - MAX_GAP, end + MAX_GAP), start, end)
 
 
 def summarize(days) -> dict:
