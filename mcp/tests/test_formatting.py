@@ -110,3 +110,9 @@ def test_status_says_when_the_tracker_went_offline():
     assert "Tracker: offline since 2026-12-23T19:51:00.000Z" in text and "Tracker battery: 3.4 V" in text
     assert "can't reach the car's OBD adapter" in text
     assert "Tracker" not in format_status(STATUS)      # nothing known yet, so nothing claimed
+
+
+def test_status_says_when_no_tracker_is_installed():
+    text = format_status({**STATUS, "tracker": None, "trackerBatteryVolts": 3.4, "carLink": False})
+    assert "Tracker: none installed" in text
+    assert "battery: 3.4" not in text and "can't reach" not in text

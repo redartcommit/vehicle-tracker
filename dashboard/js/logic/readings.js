@@ -50,6 +50,7 @@ export function vehicleState(reading) {
   const age = ageInSeconds(reading);
   const current = isCurrent(reading);
   const tracker = trackerStatus(reading)?.state;
+  if (tracker === "none") return { kind: "off", rank: 3, text: "No tracker · last seen " + timeAgo(age) };
   if (tracker === "checking") return { kind: "lost", rank: 0, text: "Connection lost, checking…" };
   if (tracker === "offline") {
     const since = shortTime(reading.tracker.since);

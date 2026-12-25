@@ -126,6 +126,7 @@ Entering a new number corrects any drift. A car that reports its own odometer al
 The car and its tracker are separate: "Parked" is about the car, "Offline" is about the board. The Tracker card says which it is.
 All of it is worked out in `js/logic/tracker_status.js`:
 
+- **Not installed.** No tracker is assigned to this car. Its last readings stay, and so do alerts about the car, but not alerts about a tracker.
 - **Connection lost, checking…** The engine was running and nothing has arrived for 15 seconds. The page notices this by itself.
 - **Offline since …** AWS IoT Core confirmed it, about 45 seconds after the tracker's last contact. The last battery level hints at why.
 - **Can't reach the car.** The tracker is fine, but the OBD adapter isn't answering. Location still updates.
@@ -141,7 +142,7 @@ The dashboard says what a reading means, not only what it is. All of it lives in
 - **Alerts** are worked out from the latest reading: a fault code, engine running hot (230 °F and up), battery not charging
   (under 13.0 V with the engine running), battery low (under 12.0 V with it off), low fuel (under 15%),
   tracker offline, tracker battery low, tracker can't reach the car, and not reporting (no reading for a day, when the API
-  doesn't know the tracker's status).
+  doesn't know the tracker's status). A car with no tracker gets none of these tracker alerts.
 
 Nothing is stored for alerts: they describe the latest reading, so they clear by themselves when the reading does.
 

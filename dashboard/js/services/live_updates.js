@@ -80,7 +80,8 @@ export const LiveUpdates = {
       reading = { ...previous, tracker: message.tracker };
     } else {
       if (!message || !message.id || !message.time || isOlder(message, previous)) return;
-      reading = fillInLastKnown({ ...message, tracker: message.tracker || previous?.tracker }); // a live reading doesn't repeat the tracker's status
+      const tracker = message.tracker || previous?.tracker || undefined; // a live reading doesn't repeat it, but does prove there is one
+      reading = fillInLastKnown({ ...message, tracker });
     }
     Fleet.readings[reading.id] = reading;
     this.onReading(reading);

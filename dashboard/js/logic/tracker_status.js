@@ -16,8 +16,12 @@ const NEARLY_EMPTY_VOLTS = 3.3;
 // Was the engine running, or the car moving, in this reading?
 export const wasActive = (reading) => reading.rpm > 0 || reading.speedMph > 1;
 
+// The API says null when no tracker is in the vehicle, and leaves it out when it can't tell.
+export const hasNoTracker = (reading) => reading.tracker === null;
+
 // The tracker's battery in words, or "" when nothing is known.
 export function describeTrackerBattery(reading) {
+  if (hasNoTracker(reading)) return "";
   const volts = reading.trackerBatteryVolts;
   if (volts == null) {
     const canTell = reading.carLink != null; // older firmware doesn't say
@@ -36,9 +40,10 @@ function likelyCause(reading) {
 }
 
 // What the tracker is doing. Null when there's nothing to go on: no reading, or an API that doesn't say.
-//   state: online, checking, offline, quiet (online but not sending) or nocar (can't reach the car)
+//   state: none (not installed), online, checking, offline, quiet (online but not sending) or nocar (can't reach the car)
 export function trackerStatus(reading) {
   if (!reading) return null;
+  if (hasNoTracker(reading)) return { state: "none", text: "Not installed", detail: "Showing this car's last readings." };
   const { online, since } = reading.tracker || {};
   const age = ageInSeconds(reading);
   const active = wasActive(reading);
@@ -63,14 +68,15 @@ export function trackerStatus(reading) {
   return online || age < CURRENT_SECONDS ? { state: "online", text: "Online", detail: "" } : null;
 }
 
-// Is this reading what the car is doing now? Not once its tracker has gone quiet, however recent the reading is.
+// Is this reading what the car is doing now? Not once its tracker is gone or has gone quiet, however recent the reading is.
 export function isCurrent(reading) {
   const state = trackerStatus(reading)?.state;
-  return ageInSeconds(reading) < CURRENT_SECONDS && state !== "offline" && state !== "checking";
+  return ageInSeconds(reading) < CURRENT_SECONDS && !["none", "offline", "checking"].includes(state);
 }
 
 // The tracker's own problems, in the same shape as the car's alerts.
 export function trackerAlerts(reading) {
+  if (hasNoTracker(reading)) return [];
   const status = trackerStatus(reading);
   const volts = reading.trackerBatteryVolts;
   if (status?.state === "offline") {

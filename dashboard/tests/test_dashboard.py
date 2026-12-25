@@ -292,6 +292,25 @@ def test_adapter_out_says_so_and_keeps_the_location(open_dashboard):
     assert page.errors == []
 
 
+def test_car_without_a_tracker_says_so_and_raises_no_tracker_alerts(open_dashboard):
+    """Its last reading said the adapter was out and the board was nearly empty. Neither matters once the tracker is gone."""
+    old = reading("my-car", None, time=at(3 * 86400), rpm=700, faultCodes=["P0420"], tracker=None, carLink=False, onBattery=True, trackerBatteryVolts=3.2)
+    api = PretendApi({"my-car": old, "just-moved": {**old, "id": "just-moved", "time": at(2), "speedMph": 40}}, admin=True)
+    page = open_dashboard(api)
+    assert "No tracker · last seen 3 days ago" in text(page, "vrows") and "Driving" not in text(page, "vrows")
+    page.evaluate("sammy.showPage('alerts')")
+    alerts = text(page, "alertRows")
+    assert "P0420" in alerts                                                # the car's own problem stays
+    assert not [word for word in ("Tracker", "Not reporting", "offline") if word in alerts]
+    page.evaluate("sammy.openVehicle('my-car')")
+    page.wait_for_function("document.getElementById('trackerWord').textContent === 'Not installed'")
+    assert "Battery" not in text(page, "trackerNote") and text(page, "fuelPct") == "63%"
+
+    page.evaluate("s => sammy.LiveUpdates.receive(s)", reading("my-car", None, carLink=True))   # a live reading: it has one again
+    assert text(page, "trackerWord") == "Online"
+    assert page.errors == []
+
+
 def test_tracker_dropping_is_pushed_without_a_new_reading(open_dashboard):
     api = PretendApi({"my-car": reading("my-car", None, rpm=0, tracker=ONLINE, carLink=True, onBattery=True, trackerBatteryVolts=4.0)})
     page = open_dashboard(api)

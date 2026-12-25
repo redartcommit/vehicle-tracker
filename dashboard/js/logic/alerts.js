@@ -3,7 +3,7 @@
 import { explainFaultCode } from "./fault_codes.js";
 import { ageInSeconds, celsiusToFahrenheit, dateAndTime, formatNumber } from "./format.js";
 import { HOT_COOLANT_C, LOW_FUEL_PERCENT, NOT_CHARGING_VOLTS, SILENT_SECONDS, WEAK_BATTERY_VOLTS } from "./readings.js";
-import { isCurrent, trackerAlerts } from "./tracker_status.js";
+import { hasNoTracker, isCurrent, trackerAlerts } from "./tracker_status.js";
 
 export function faultCodeAlert(code) {
   const { title, severity, advice } = explainFaultCode(code);
@@ -40,7 +40,7 @@ export function findAlerts(reading) {
     alerts.push({ severity: "med", title: "Low fuel", detail: `About ${Math.round(fuelPercent)}% left. Refuel soon.` });
 
   alerts.push(...trackerAlerts(reading));
-  const trackerStatusUnknown = reading.tracker?.online == null;
+  const trackerStatusUnknown = !hasNoTracker(reading) && reading.tracker?.online == null;
   if (ageInSeconds(reading) > SILENT_SECONDS && trackerStatusUnknown)
     alerts.push({
       severity: "med",

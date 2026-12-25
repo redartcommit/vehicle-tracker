@@ -53,6 +53,9 @@ def format_faults(faults: list[dict]) -> str:
 
 def tracker_lines(status: dict) -> list[str]:
     """What's known about the tracker itself. Older firmware and new trackers leave some of this out."""
+    no_tracker_installed = "tracker" in status and status["tracker"] is None
+    if no_tracker_installed:
+        return ["Tracker: none installed, so these are its last readings"]
     tracker = status.get("tracker") or {}
     battery_volts = status.get("trackerBatteryVolts")
     lines = []

@@ -86,7 +86,7 @@
   .tracker[data-k="checking"], .tracker[data-k="nocar"], .tracker[data-k="quiet"], .tracker[data-k="low"] { border-color: var(--sig); } .tracker[data-k="offline"] { border-color: var(--warn); }
   .tracker[data-k="checking"] .tdot, .tracker[data-k="nocar"] .tdot, .tracker[data-k="quiet"] .tdot, .tracker[data-k="low"] .tdot { background: var(--sig); }
   .tracker[data-k="checking"] .tdot, .mk.lost { animation: blip 1s ease-in-out infinite; }
-  .tracker[data-k="offline"] .tdot { background: none; border: 2px solid var(--warn); }
+  .tracker[data-k="offline"] .tdot { background: none; border: 2px solid var(--warn); } .tracker[data-k="none"] .tdot { background: none; border: 2px solid var(--mid); }
   @keyframes blip { 50% { opacity: .25; } }
   .card h3 small, .kv b small { display: block; margin-top: 2px; color: var(--dim); font-size: 12px; font-weight: 500; } .card h3 small:empty, .kv b small:empty { display: none; }
   .sheet .kv b { text-align: right; }
