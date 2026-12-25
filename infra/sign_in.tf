@@ -23,8 +23,11 @@ resource "aws_cognito_user_pool" "people" {
         <p>Hi,</p>
         <p>You've been given access to SAMMY Telematics, where you can see your vehicle's location, health and trips.</p>
         <p><b>Sign in here:</b> <a href="${var.dashboard_url}">${var.dashboard_url}</a></p>
-        <p>Email: <b>{username}</b><br>Temporary password: <b>{####}</b></p>
-        <p>Open the link, choose Sign in, and enter these. You'll be asked to pick your own password right away.
+        <p style="margin:24px 0 6px">Your email</p>
+        <table cellpadding="0" cellspacing="0"><tr><td style="font-size:16px"><b>{username}</b></td></tr></table>
+        <p style="margin:24px 0 6px">Your temporary password</p>
+        <table cellpadding="0" cellspacing="0"><tr><td style="padding:14px 20px;border:1px solid #999;border-radius:6px;font-family:Consolas,Menlo,monospace;font-size:22px">{####}</td></tr></table>
+        <p style="margin:24px 0 0">Open the link, choose Sign in, and enter these. You'll be asked to pick your own password right away.
         The temporary password stops working after 7 days.</p>
       EOT
       sms_message   = "SAMMY Telematics: your username is {username} and your temporary password is {####}"
