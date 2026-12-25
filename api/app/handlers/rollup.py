@@ -2,6 +2,7 @@
 
 For every vehicle it adds up each finished day that has no stored totals yet. Looking back several days, not only at
 yesterday, means a missed night repairs itself on the next run, and the first run fills in the history.
+It also saves the latest mileage estimate of vehicles that don't report their own.
 """
 import logging
 from datetime import date, datetime, timedelta, timezone
@@ -34,7 +35,19 @@ def store_missing_totals(today: date, look_back_days: int = LOOK_BACK_DAYS) -> i
     return stored_count
 
 
+def keep_mileage_estimates() -> None:
+    """Copy each vehicle's latest estimate to its row, because the readings it comes from delete themselves."""
+    for vehicle in database.list_vehicles(limit=10_000):
+        if vehicle["mileage"] is None:
+            continue
+        reading = database.get_latest_reading(vehicle["id"])
+        estimate = reading.mileage_estimate() if reading else None
+        if estimate:
+            database.save_mileage(vehicle["id"], estimate)
+
+
 def handler(event, context):
+    keep_mileage_estimates()
     stored_count = store_missing_totals(datetime.now(timezone.utc).date())
     logger.info("stored %d daily totals", stored_count)
     return {"stored": stored_count}

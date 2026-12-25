@@ -11,8 +11,9 @@ import logging
 
 from pydantic import ValidationError
 
+from ..logic.odometer import estimate_odometer
 from ..logic.readings import REMEMBERED_FIELDS, Reading
-from ..services.database import database
+from ..services.database import database, stored_mileage
 from ..services.live_updates import send_reading
 
 logger = logging.getLogger()
@@ -40,14 +41,20 @@ def find_or_assign_vehicle(reading: Reading) -> str | None:
     return vehicle_id
 
 
-def carry_over_last_known(vehicle_id: str, reading: Reading) -> None:
-    """If the car left out fuel, battery or odometer, repeat the last value it gave, with its original time."""
-    reading.last_known = {}
+def fill_in_missing_values(vehicle_id: str, reading: Reading) -> None:
+    """If the car left out fuel, battery or odometer, repeat the last value it gave, with its original time.
+    A car that never gives an odometer gets an estimate instead."""
+    reading.last_known, reading.estimated_odometer_mi = {}, None
     missing_fields = [field for field in REMEMBERED_FIELDS if getattr(reading, field) is None]
-    previous = database.get_latest_reading(vehicle_id, before=reading.ts) if missing_fields else None
+    if not missing_fields:
+        return
+    previous = database.get_latest_reading(vehicle_id, before=reading.ts)
     if previous:
         remembered = {field: previous.measurement(field) for field in missing_fields}
         reading.last_known = {field: measured for field, measured in remembered.items() if measured}
+    if reading.measurement("odometer_mi") is None:
+        known_mileage = stored_mileage(database.get_vehicle(vehicle_id))
+        reading.estimated_odometer_mi = estimate_odometer(reading, previous, known_mileage)
 
 
 def handler(event, context):
@@ -66,7 +73,7 @@ def handler(event, context):
     if not vehicle_id:
         logger.warning("tracker %s isn't in a vehicle yet and sent no VIN: run scripts/assign.py", topic_device)
         return {"accepted": 0}
-    carry_over_last_known(vehicle_id, reading)
+    fill_in_missing_values(vehicle_id, reading)
     database.save_readings(vehicle_id, [reading])
     send_reading(vehicle_id, reading)
     return {"accepted": 1}

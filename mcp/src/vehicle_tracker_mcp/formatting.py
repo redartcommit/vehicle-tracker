@@ -22,6 +22,12 @@ def show_remembered(status: dict, field: str, unit: str) -> str:
     return show(status[field], unit) + (f" (last known, measured {measured_at})" if is_old else "")
 
 
+def show_odometer(status: dict) -> str:
+    if status.get("odometerIsEstimated"):
+        return show(status["odometerMiles"], " mi") + " (estimated from GPS, because this car doesn't report its own)"
+    return show_remembered(status, "odometerMiles", " mi")
+
+
 def format_vehicles(vehicles: list[dict]) -> str:
     if not vehicles:
         return "No vehicles found."
@@ -70,7 +76,7 @@ def format_status(status: dict) -> str:
         f"Engine: {show(status['rpm'], ' rpm')}, coolant {show(coolant_fahrenheit, ' °F')}",
         f"Fuel: {show_remembered(status, 'fuelPercent', '%')}",
         f"Battery: {show_remembered(status, 'batteryVolts', ' V')}",
-        f"Odometer: {show_remembered(status, 'odometerMiles', ' mi')}",
+        f"Odometer: {show_odometer(status)}",
         f"Fault codes: {', '.join(status['faultCodes']) or 'none'}",
         *tracker_lines(status),
     ])

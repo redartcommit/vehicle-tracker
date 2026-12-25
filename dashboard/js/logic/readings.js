@@ -65,9 +65,13 @@ export function vehicleState(reading) {
   return { kind: "off", rank: 3, text: "Not reporting · last seen " + timeAgo(age) };
 }
 
+// The car reports its own odometer, rather than the API estimating it from GPS.
+export const reportsOdometer = (reading) => reading?.odometerMiles != null && !reading.odometerIsEstimated;
+
 // Fuel, battery and odometer stop with the engine, so the API repeats the last value the car gave, with the time it was measured.
-// "As of 4:12 PM" when that was well before the reading itself, otherwise "".
-export function measuredAsOf(reading, field) {
+// "As of 4:12 PM" when that was well before the reading itself, "Estimated from GPS" for a mileage the car didn't give, otherwise "".
+export function valueNote(reading, field) {
+  if (field === "odometerMiles" && reading.odometerIsEstimated) return "Estimated from GPS";
   const measuredAt = reading[field] == null ? null : reading.statTimes?.[field];
   const isOldValue = measuredAt && new Date(reading.time) - new Date(measuredAt) > WORTH_DATING_MS;
   return isOldValue ? "As of " + shortTime(measuredAt) : "";

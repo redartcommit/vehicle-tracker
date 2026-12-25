@@ -9,10 +9,11 @@ from mangum import Mangum
 from ..access.permissions import owned_vehicle, readable_vehicle, signed_in
 from ..access.sign_in import Caller
 from ..access.tickets import make_ticket
+from ..logic.odometer import newest_mileage
 from ..logic.readings import Reading, VehicleStatus
 from ..logic.trips import summarize_latest_trip
 from ..logic.usage import DAYS_KEPT, day_totals, summarize_days
-from ..services.database import database, stored_daily_totals
+from ..services.database import database, stored_daily_totals, stored_mileage
 from ..services.sketchfab import get_download_link
 
 app = FastAPI(title="Sammy Telemetry API", version="0.1.0")
@@ -63,7 +64,8 @@ def get_location(vehicle_id: str):
 @app.get("/vehicles/{vehicle_id}/status")
 def get_status(vehicle_id: str, vehicle: ReadableVehicle):
     """The latest reading in full, and whether the tracker itself is online."""
-    status = VehicleStatus.from_reading(vehicle_id, latest_reading_or_404(vehicle_id))
+    reading = latest_reading_or_404(vehicle_id)
+    status = VehicleStatus.from_reading(vehicle_id, reading, newest_mileage(reading, stored_mileage(vehicle)))
     return {"data": {**status.model_dump(), "tracker": database.get_tracker_status(vehicle)}}
 
 

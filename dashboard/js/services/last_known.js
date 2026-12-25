@@ -13,6 +13,7 @@ export function fillInLastKnown(reading) {
   const filled = { ...reading };
   let learned = false;
   for (const field of REMEMBERED_FIELDS) {
+    if (field === "odometerMiles" && reading.odometerIsEstimated) continue; // the car didn't give this one
     if (reading[field] == null) {
       if (known[field] != null) filled[field] = known[field];
     } else if (known[field] !== reading[field]) {

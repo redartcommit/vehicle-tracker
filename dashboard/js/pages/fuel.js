@@ -3,7 +3,7 @@
 import { detailRow, emptyMessage, noReadingsCard, openVehicleLink, pill, vehicleCardHeader } from "../drawing/cards.js";
 import { $ } from "../drawing/dom.js";
 import { dateAndTime, formatNumber, plural } from "../logic/format.js";
-import { LOW_FUEL_PERCENT, measuredAsOf } from "../logic/readings.js";
+import { LOW_FUEL_PERCENT, valueNote } from "../logic/readings.js";
 import { isCurrent } from "../logic/tracker_status.js";
 import { Fleet } from "../services/fleet.js";
 
@@ -57,7 +57,7 @@ function fuelCard(row) {
   const level = fuelPercent == null ? pill("No fuel reading", "dim") : isLow ? pill("Low fuel", "bad") : pill("OK");
   const percentText = fuelPercent == null ? "—" : `<span class="fuelval">${Math.round(fuelPercent)}%</span>`;
   return `<div class="vcard ${isLow ? "low" : ""}">${vehicleCardHeader(row, level)}
-      ${detailRow("Fuel level", percentText, measuredAsOf(reading, "fuelPercent"))}
+      ${detailRow("Fuel level", percentText, valueNote(reading, "fuelPercent"))}
       <div class="fuelbar"><i style="width:${Math.max(0, Math.min(100, fuelPercent ?? 0))}%"></i></div>
       ${usingNow(reading)}
       ${lastSevenDays(Fleet.usage[id])}

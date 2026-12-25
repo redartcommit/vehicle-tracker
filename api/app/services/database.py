@@ -18,7 +18,7 @@ from itertools import islice
 import boto3
 from boto3.dynamodb.conditions import Attr, Key
 
-from ..logic.readings import Reading
+from ..logic.readings import Measurement, Reading
 from ..logic.trips import MAX_READING_GAP
 from ..logic.usage import day_bounds
 
@@ -95,13 +95,23 @@ def update_row(table, key: dict, changes: dict, *, fill_if_missing: dict | None 
 
 # ---------- Rows, shaped for the API ----------
 
+def stored_mileage(vehicle: dict) -> Measurement | None:
+    """The mileage an admin entered, kept up to date by the nightly rollup. None if nobody has entered one."""
+    if "known_mileage_mi" not in vehicle:
+        return None
+    return Measurement(value=vehicle["known_mileage_mi"], time=vehicle["known_mileage_at"])
+
+
 def vehicle_summary(vehicle: dict) -> dict:
+    mileage = stored_mileage(vehicle)
     return {
         "id": vehicle["vehicle_id"],
         "createdAt": vehicle.get("created_at"),
         "vin": vehicle.get("vin"),
         "deviceId": vehicle.get("device_id"),
         "ownerId": vehicle.get("owner_id"),
+        "mileage": mileage.value if mileage else None,
+        "mileageAt": mileage.time.isoformat() if mileage else None,
     }
 
 
@@ -154,6 +164,13 @@ class Database:
     def set_owner(self, vehicle_id: str, owner_id: str | None):
         """Give the vehicle to someone, or to no one (None): then only admins see it."""
         update_row(self._vehicles, {"vehicle_id": vehicle_id}, {"owner_id": owner_id or None})
+
+    def save_mileage(self, vehicle_id: str, mileage: Measurement) -> bool:
+        """The starting point for estimating the odometer. False if a newer one is already saved."""
+        measured_at = sortable_time(mileage.time)
+        is_newer = Attr("known_mileage_at").not_exists() | Attr("known_mileage_at").lt(measured_at)
+        changes = {"known_mileage_mi": Decimal(str(mileage.value)), "known_mileage_at": measured_at}
+        return update_row(self._vehicles, {"vehicle_id": vehicle_id}, changes, only_if=is_newer)
 
     def get_daily_totals(self, vehicle_id: str) -> dict[str, dict]:
         return stored_daily_totals(self.get_vehicle(vehicle_id))

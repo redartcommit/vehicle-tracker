@@ -99,7 +99,7 @@ With one car, or a link from Claude (which covers one vehicle), the page opens o
 - **Fuel:** per vehicle: fuel level, fuel being used right now, the last 7 days (distance, driving time, idle time, fuel used, fuel burned idling, mpg)
   and the latest trip. The 7-day numbers come from the API's `/vehicles/{id}/usage` route.
 - **Trip Data:** the overview and the latest trip for the open vehicle.
-- **Admin** (admins only): invite people, and manage vehicles one at a time: search for a vehicle, set its owner and put a tracker in it,
+- **Admin** (admins only): invite people, and manage vehicles one at a time: search for a vehicle, set its owner and mileage, and put a tracker in it,
   or use Add to register a new one. Each action is one call to
   the admin API (`/admin/...`), which checks again that you're an admin. New trackers are still provisioned with `scripts/provision_device.py`.
 
@@ -114,6 +114,12 @@ is in. It is drawn by the same 3D renderer as the main car, so nothing extra is 
 With the engine off, the car's computer stops answering, so a parked reading has a position but no fuel, battery or odometer.
 The API fills those in with the last value the car gave and the time it was measured, and the page shows both ("As of 4:12 PM").
 As a backstop, and for the VIN, the page also remembers the last value this browser saw.
+
+## Mileage
+
+Most cars from 2021 on report their own odometer, and many older ones don't. For those, an admin enters the number on the dash once,
+on the Admin page, and the API adds the miles the tracker drives, measured by GPS. The page marks it as an estimate everywhere it shows.
+Entering a new number corrects any drift. A car that reports its own odometer always uses that.
 
 ## Tracker status
 

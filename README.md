@@ -27,6 +27,7 @@ car ── OBD adapter ──Bluetooth──▶ tracker (ESP32 + LTE-M modem + G
   Owners see their own vehicles; admins see all of them.
 - **A tracker and a vehicle are separate things.** The tracker reads the car's VIN, so moving it to another car starts
   saving under that car by itself.
+- **Older cars get a mileage too.** Many made before 2021 don't report one, so an admin enters it once and GPS adds the miles.
 - **A short dead zone loses nothing.** Readings wait on the board, up to 100 of them (under 2 minutes of driving), and go
   out when the connection returns. When it's full, the oldest go first.
 - **Every Lambda has its own role,** with only the permissions it needs.
@@ -80,7 +81,7 @@ Stored data and messages call the tracker `device_id`.
 | POST | `/vehicles/{id}/dashboard-ticket` | owner or admin | A 15-minute pass that reads one vehicle |
 | GET | `/admin/overview` | admin | Every person, vehicle and tracker |
 | POST | `/admin/people` | admin | Invite someone |
-| PUT | `/admin/vehicles/{id}` | admin | Register a vehicle, set its owner or tracker |
+| PUT | `/admin/vehicles/{id}` | admin | Register a vehicle, set its owner, tracker or mileage |
 
 ## Run the tests
 

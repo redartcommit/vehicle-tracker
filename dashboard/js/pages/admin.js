@@ -1,11 +1,12 @@
-// The Admin page: invite people, register vehicles, set owners and assign trackers.
+// The Admin page: invite people, register vehicles, set owners and mileage, and assign trackers.
 // Each action is one call to the admin API, which checks again that you're an admin. This page only asks; it decides nothing.
 
 import { settings } from "../config.js";
 import { CarScene } from "../drawing/car3d.js";
 import { emptyMessage, pill } from "../drawing/cards.js";
 import { $, escapeHtml } from "../drawing/dom.js";
-import { plural } from "../logic/format.js";
+import { formatNumber, plural, shortTime } from "../logic/format.js";
+import { reportsOdometer } from "../logic/readings.js";
 import { describeTrackerBattery, trackerStatus } from "../logic/tracker_status.js";
 import { callApi } from "../services/api.js";
 import { Fleet } from "../services/fleet.js";
@@ -134,6 +135,16 @@ export const Admin = {
     return `<div class="two"><div><label>Owner</label><select name="owner"><option value="">No owner (admins only)</option>${owners.join("")}</select></div>
           <div><label>Tracker</label><select name="tracker">${noTracker}${trackers.join("")}</select></div></div>`;
   },
+  mileageHtml(vehicle) {
+    const reading = Fleet.readings[vehicle?.id];
+    if (reportsOdometer(reading)) return `<p class="note">Mileage: ${formatNumber(reading.odometerMiles)} mi, reported by the car.</p>`;
+    const note =
+      vehicle?.mileage == null
+        ? "Only needed if the car doesn't report its own. The tracker adds the miles it drives from here."
+        : `${formatNumber(vehicle.mileage)} mi as of ${shortTime(vehicle.mileageAt)}. The tracker adds the miles it drives from there.`;
+    return `<label>Current mileage</label><input name="mileage" type="number" min="0" max="599999.9" step="0.1" placeholder="From the dash" autocomplete="off">
+        <p class="note">${note}</p>`;
+  },
   findVehicleHtml() {
     return `<div class="findrow"><div class="finder" id="carFinder"><input id="carSearch" type="search" placeholder="Search ${plural(this.data.vehicles.length, "vehicle")}" autocomplete="off" spellcheck="false" aria-label="Search vehicles by name, VIN or owner">
           <div class="results" id="carResults"></div></div><button type="button" class="ghost addbtn" data-act="add">+ Add</button></div>${this.outcomeHtml("newcar")}`;
@@ -145,12 +156,14 @@ export const Admin = {
     return `<form class="carform" data-form="car" data-id="${escapeHtml(id)}" data-owner="${escapeHtml(ownerId || "")}" data-tracker="${escapeHtml(deviceId || "")}">
         <b>${escapeHtml(id)}</b><small>${vin ? "VIN " + escapeHtml(vin) : "VIN not known yet: it's learned from the tracker's first reading"}</small>
         ${this.ownerAndTrackerHtml(ownerId, deviceId)}
+        ${this.mileageHtml(vehicle)}
         <button class="ghost">Save changes</button>${this.outcomeHtml("car:" + id)}</form>`;
   },
   addVehicleHtml() {
     return `<form data-form="newcar" class="mini"><h4>Add a vehicle</h4>
           <label>Name</label><input name="id" required pattern="[A-Za-z0-9_.\\-]{1,64}" placeholder="drivers-car" autocomplete="off" spellcheck="false" title="Letters, numbers, dots, dashes and underscores">
           ${this.ownerAndTrackerHtml("", "")}
+          ${this.mileageHtml(null)}
           <div class="two"><button class="primary">Add vehicle</button><button type="button" class="ghost" data-act="cancel">Cancel</button></div>${this.outcomeHtml("newcar")}</form>`;
   },
 
@@ -213,20 +226,22 @@ export const Admin = {
       callApi("/admin/people", { method: "POST", body: { email, admin: !!admin } }),
     );
   },
-  addVehicle({ id, owner, tracker }) {
+  addVehicle({ id, owner, tracker, mileage }) {
     const changes = {};
     if (owner) changes.owner_id = owner;
     if (tracker) changes.device_id = tracker;
+    if (mileage) changes.mileage = Number(mileage);
     return this.run("newcar", `Added ${id}.`, async () => {
       await saveVehicle(id, changes);
       this.pickedVehicleId = id;
       this.isAdding = false;
     });
   },
-  editVehicle({ owner, tracker }, before) {
+  editVehicle({ owner, tracker, mileage }, before) {
     const changes = {}; // only what changed. An emptied owner goes as null, which takes the owner away
     if (owner !== before.owner) changes.owner_id = owner || null;
     if (tracker && tracker !== before.tracker) changes.device_id = tracker;
+    if (mileage) changes.mileage = Number(mileage);
     const form = "car:" + before.id;
     if (!Object.keys(changes).length) {
       this.outcome = { form, ok: true, text: "Nothing to change." };

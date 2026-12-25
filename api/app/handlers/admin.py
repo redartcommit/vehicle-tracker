@@ -2,11 +2,15 @@
 
 It has its own Lambda, reached at /admin/..., so the main API can stay read-only. Every route needs a signed-in admin.
 """
+from datetime import datetime, timezone
+
 from fastapi import APIRouter, Depends, FastAPI, HTTPException
 from mangum import Mangum
 from pydantic import BaseModel, Field
 
 from ..access.permissions import signed_in_admin
+from ..logic.odometer import MAX_MILEAGE
+from ..logic.readings import Measurement
 from ..services import people
 from ..services.database import database, vehicle_summary
 from ..services.live_updates import SAFE_VEHICLE_ID
@@ -24,6 +28,7 @@ class VehicleEdit(BaseModel):
     owner_id: str | None = None
     device_id: str | None = None
     vin: str | None = Field(default=None, min_length=17, max_length=17)
+    mileage: float | None = Field(default=None, ge=0, lt=MAX_MILEAGE)   # what the dash says right now
 
 
 @admin_routes.get("/overview")
@@ -46,7 +51,7 @@ def invite_person(invite: Invite):
 
 @admin_routes.put("/vehicles/{vehicle_id}")
 def save_vehicle(vehicle_id: str, edit: VehicleEdit):
-    """Register a vehicle if it's new, and set its owner and tracker."""
+    """Register a vehicle if it's new, and set its owner, tracker and mileage."""
     # Check everything before changing anything, so a typo can't leave a half-made vehicle behind.
     if not SAFE_VEHICLE_ID.fullmatch(vehicle_id):
         raise HTTPException(422, "a vehicle's name may only use letters, numbers, dots, dashes and underscores")
@@ -60,6 +65,8 @@ def save_vehicle(vehicle_id: str, edit: VehicleEdit):
         database.set_owner(vehicle_id, edit.owner_id)
     if edit.device_id:
         database.assign_tracker(edit.device_id, vehicle_id, vin=edit.vin)
+    if edit.mileage is not None:
+        database.save_mileage(vehicle_id, Measurement(value=edit.mileage, time=datetime.now(timezone.utc)))
     return {"data": vehicle_summary(database.get_vehicle(vehicle_id))}
 
 

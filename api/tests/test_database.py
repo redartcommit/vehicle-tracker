@@ -22,7 +22,7 @@ def test_every_reading_field_survives_the_round_trip():
         vin="WP0ZZZ99ZTS390000",
         fault_codes=["P0420"], on_battery=True, fuel_rate_gph=0.4,
         tracker_battery_v=3.91, car_link=True,
-        last_known={"fuel_pct": {"value": 14.1, "time": "2026-12-03T12:00:00Z"}},
+        last_known={"fuel_pct": {"value": 14.1, "time": "2026-12-03T12:00:00Z"}}, estimated_odometer_mi=214000.12345,
     )
     # Guard: if a field is added to Reading, it must be added to this sample too.
     assert full.model_fields_set == set(Reading.model_fields)

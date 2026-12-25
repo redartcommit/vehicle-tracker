@@ -42,7 +42,8 @@ def _send(vehicle_id: str, payload: str):
 
 def send_reading(vehicle_id: str, reading: Reading):
     """A new reading, in the same shape as the API's /status route."""
-    _send(vehicle_id, VehicleStatus.from_reading(vehicle_id, reading).model_dump_json())
+    status = VehicleStatus.from_reading(vehicle_id, reading, reading.mileage_estimate())
+    _send(vehicle_id, status.model_dump_json())
 
 
 def send_tracker_status(vehicle_id: str, tracker_status: dict | None):

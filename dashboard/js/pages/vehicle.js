@@ -8,7 +8,7 @@ import { buildGauge, buildRoad, buildStats, buildTiles, drawSpeedHistory, showGa
 import { clearMap, showOnMap } from "../drawing/vehicle_map.js";
 import { findAlerts } from "../logic/alerts.js";
 import { ageInSeconds, formatNumber, timeAgo, timeOfDay } from "../logic/format.js";
-import { LOW_FUEL_PERCENT, METRICS, isOlder, measuredAsOf, metricValue, vehicleState } from "../logic/readings.js";
+import { LOW_FUEL_PERCENT, METRICS, isOlder, metricValue, valueNote, vehicleState } from "../logic/readings.js";
 import { describeTrackerBattery, isCurrent, trackerAlerts, trackerStatus } from "../logic/tracker_status.js";
 import { callApi, vehiclePath } from "../services/api.js";
 import { CarModel } from "../services/car_model.js";
@@ -140,6 +140,7 @@ async function showReading(reading) {
 
   if ((reading.vin || "") !== shownVin) showIdentity(reading);
   countTo($("odo"), reading.odometerMiles, 0);
+  setText("odoNote", reading.odometerIsEstimated ? " (est.)" : "");
   showFreshness();
   showMovement(moving, reading.speedMph);
   showHealth(reading, current);
@@ -215,7 +216,7 @@ function showFuel(reading) {
   setText("fuelLabel", low ? "Low fuel" : "Fuel");
   setText("fuelPct", fuelPercent == null ? "—" : Math.round(fuelPercent) + "%");
   $("fuelBar").style.width = (fuelPercent ?? 0) + "%";
-  setText("fuelAsOf", measuredAsOf(reading, "fuelPercent"));
+  setText("fuelAsOf", valueNote(reading, "fuelPercent"));
 }
 
 function addToSpeedHistory(reading) {
@@ -229,7 +230,7 @@ function addToSpeedHistory(reading) {
 function showTripOverview(reading) {
   const show = (id, field, text) => {
     setText(id, reading[field] == null ? "—" : text);
-    setText(id + "At", measuredAsOf(reading, field));
+    setText(id + "At", valueNote(reading, field));
   };
   show("tFuel", "fuelPercent", Math.round(reading.fuelPercent) + "%");
   $("tFuel").classList.toggle("warn", isLowOnFuel(reading));
@@ -245,6 +246,7 @@ function clearPage() {
   showName(settings.vehicleId);
   setText("vin6", settings.vehicleId.toUpperCase());
   countTo($("odo"), null);
+  setText("odoNote", "");
   setText("upd", "Loading…");
   setText("liveState", "—");
   $("dot").classList.remove("live");

@@ -68,6 +68,8 @@ class PretendApi:
         if url.path == "/admin/people" and self.admin and request.method == "POST":
             taken = body["email"] == "taken@example.com"
             return self.send(route, {"detail": "someone with that email is already invited"}, 409, wrap=False) if taken else self.send(route, {}, 201)
+        if parts[:2] == ["admin", "vehicles"] and self.admin:
+            return self.send(route, {})
         if len(parts) == 3 and parts[2] == "status" and self.cars.get(parts[1]):
             time.sleep(self.slow.get(parts[1], 0))
             return self.send(route, self.cars[parts[1]])
@@ -201,6 +203,33 @@ def test_admin_invite_sends_the_right_request(open_dashboard):
     page.click('form[data-form="invite"] button')
     page.wait_for_selector("text=Someone with that email is already invited.")
     assert page.is_enabled('form[data-form="invite"] button')
+    assert page.errors == []
+
+
+def test_admin_enters_the_mileage_of_a_car_that_reports_none(open_dashboard):
+    api = PretendApi({"old-car": reading("old-car", None, odometerMiles=214012.3, odometerIsEstimated=True),
+                      "new-car": reading("new-car", None)}, admin=True)
+    page = open_dashboard(api)
+    page.click('nav [data-go="admin"]')
+    page.fill('form[data-form="car"] input[name=mileage]', "600000")        # too high: the browser stops it
+    page.click('form[data-form="car"] button')
+    assert not [call for call in api.calls if call["method"] == "PUT"]
+    page.fill('form[data-form="car"] input[name=mileage]', "599999.9")
+    page.click('form[data-form="car"] button')
+    page.wait_for_selector("text=Saved.")
+    sent = [(call["path"], call["body"]) for call in api.calls if call["method"] == "PUT"]
+    assert sent == [("/admin/vehicles/old-car", {"mileage": 599999.9})]
+
+    page.fill("#carSearch", "new-car")
+    page.press("#carSearch", "Enter")
+    assert "53,655 mi, reported by the car" in text(page, "adminBody")       # this one doesn't need it
+    assert page.locator('form[data-form="car"] input[name=mileage]').count() == 0
+    page.evaluate("sammy.openVehicle('old-car')")
+    page.wait_for_function("document.getElementById('odo').textContent === '214,012'")
+    assert text(page, "odoNote") == "(est.)" and text(page, "tOdoAt") == "Estimated from GPS"
+    page.evaluate("sammy.openVehicle('new-car')")
+    page.wait_for_function("document.getElementById('odo').textContent === '53,655'")
+    assert text(page, "odoNote") == "" and text(page, "tOdoAt") == ""
     assert page.errors == []
 
 

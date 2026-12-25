@@ -5,7 +5,7 @@ import { $, escapeHtml } from "../drawing/dom.js";
 import { faultCodeAlert } from "../logic/alerts.js";
 import { explainFaultCode } from "../logic/fault_codes.js";
 import { celsiusToFahrenheit, dateAndTime, formatNumber, plural } from "../logic/format.js";
-import { describeBattery, describeEngineTemperature, measuredAsOf } from "../logic/readings.js";
+import { describeBattery, describeEngineTemperature, valueNote } from "../logic/readings.js";
 import { describeTrackerBattery, isCurrent, trackerStatus } from "../logic/tracker_status.js";
 import { Fleet } from "../services/fleet.js";
 
@@ -37,11 +37,11 @@ function maintenanceCard(row) {
   const { odometerMiles, batteryVolts, coolantC } = reading;
   const faultCodes = reading.faultCodes || [];
   const tracker = trackerStatus(reading);
-  const batteryNote = [describeBattery(reading), measuredAsOf(reading, "batteryVolts")].filter(Boolean).join(" · ");
+  const batteryNote = [describeBattery(reading), valueNote(reading, "batteryVolts")].filter(Boolean).join(" · ");
   return `<div class="vcard">${vehicleCardHeader(row, healthPill(alerts))}
       ${detailRow("Check engine", faultCodes.length ? plural(faultCodes.length, "fault code") : "No fault codes")}
       ${faultCodes.map((code) => alertRow(faultCodeAlert(code))).join("")}
-      ${detailRow("Odometer", odometerMiles == null ? "—" : formatNumber(odometerMiles, 0) + " mi", measuredAsOf(reading, "odometerMiles"))}
+      ${detailRow("Odometer", odometerMiles == null ? "—" : formatNumber(odometerMiles, 0) + " mi", valueNote(reading, "odometerMiles"))}
       ${detailRow("Battery", batteryVolts == null ? "—" : formatNumber(batteryVolts, 1) + " V", batteryNote)}
       ${detailRow("Engine temperature", coolantC == null ? "—" : formatNumber(celsiusToFahrenheit(coolantC), 0) + " °F", describeEngineTemperature(reading))}
       ${tracker ? detailRow("Tracker", escapeHtml(tracker.text), describeTrackerBattery(reading)) : ""}

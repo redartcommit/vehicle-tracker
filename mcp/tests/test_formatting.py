@@ -98,6 +98,12 @@ def test_status_says_how_old_a_remembered_value_is():
     assert "Battery: 14.7 V\n" in text      # measured with this reading, so nothing extra to say
 
 
+def test_status_says_when_the_odometer_is_an_estimate():
+    text = format_status({**STATUS, "odometerMiles": 214012.3, "odometerIsEstimated": True})
+    assert "Odometer: 214012.3 mi (estimated from GPS" in text
+    assert "estimated" not in format_status(STATUS)
+
+
 def test_status_says_when_the_tracker_went_offline():
     tracker = {"id": "tracker1", "online": False, "since": "2026-12-23T19:51:00.000Z"}
     text = format_status({**STATUS, "tracker": tracker, "trackerBatteryVolts": 3.4, "carLink": False})

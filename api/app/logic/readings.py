@@ -9,6 +9,9 @@ class Measurement(BaseModel):
     value: float
     time: datetime
 
+    def rounded(self, decimals: int) -> "Measurement":
+        return Measurement(value=round(self.value, decimals), time=self.time)
+
 
 # Worth repeating while the engine is off. Speed and rpm aren't: an old speed would be misleading.
 REMEMBERED_FIELDS = ("fuel_pct", "battery_v", "odometer_mi")
@@ -32,12 +35,18 @@ class Reading(BaseModel):
     fuel_rate_gph: float | None = Field(default=None, ge=0, le=50)
     car_link: bool | None = None       # is the tracker reaching the car? None = older firmware that doesn't say
     tracker_battery_v: float | None = Field(default=None, ge=0, le=6)   # the board's own battery, not the car's
-    last_known: dict[str, Measurement] = {}   # filled in by the ingest Lambda, never by the tracker
+    # Filled in by the ingest Lambda, never by the tracker:
+    last_known: dict[str, Measurement] = {}
+    estimated_odometer_mi: float | None = Field(default=None, ge=0)   # only for vehicles that don't report their own
 
     def measurement(self, field: str) -> Measurement | None:
         """This reading's own value, or the last one the car gave before it."""
         value = getattr(self, field)
         return Measurement(value=value, time=self.ts) if value is not None else self.last_known.get(field)
+
+    def mileage_estimate(self) -> Measurement | None:
+        miles = self.estimated_odometer_mi
+        return Measurement(value=miles, time=self.ts) if miles is not None else None
 
 
 class VehicleStatus(BaseModel):
@@ -53,6 +62,7 @@ class VehicleStatus(BaseModel):
     fuelPercent: float | None
     batteryVolts: float | None
     odometerMiles: float | None
+    odometerIsEstimated: bool = False   # worked out from GPS, because the car doesn't report its own
     faultCodes: list[str]
     onBattery: bool
     fuelRateGph: float | None
@@ -61,11 +71,13 @@ class VehicleStatus(BaseModel):
     statTimes: dict[str, datetime] = {}   # when fuel, battery and odometer were each measured
 
     @classmethod
-    def from_reading(cls, vehicle_id: str, reading: Reading) -> "VehicleStatus":
+    def from_reading(cls, vehicle_id: str, reading: Reading, mileage_estimate: Measurement | None = None) -> "VehicleStatus":
+        """mileage_estimate is only used if the car has never reported its own odometer."""
+        odometer = reading.measurement("odometer_mi")
         measurements = {
             "fuelPercent": reading.measurement("fuel_pct"),
             "batteryVolts": reading.measurement("battery_v"),
-            "odometerMiles": reading.measurement("odometer_mi"),
+            "odometerMiles": odometer or (mileage_estimate and mileage_estimate.rounded(1)),
         }
         return cls(
             id=vehicle_id,
@@ -76,6 +88,7 @@ class VehicleStatus(BaseModel):
             speedMph=reading.speed_mph,
             rpm=reading.rpm,
             coolantC=reading.coolant_c,
+            odometerIsEstimated=odometer is None and mileage_estimate is not None,
             faultCodes=reading.fault_codes,
             onBattery=reading.on_battery,
             fuelRateGph=reading.fuel_rate_gph,
