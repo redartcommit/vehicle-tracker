@@ -35,18 +35,24 @@ static void sendOrReconnect() {
 
 // ---------- Readings ----------
 
-// Often while the car is in use, rarely while it's parked, and right away when the OBD adapter comes or goes.
+// Often while the car is in use, rarely while it's parked, and right away when it stops or the OBD adapter comes or goes.
 static bool readingDue(const GpsFix& gps) {
   static uint32_t lastReadingAt = 0;
   static bool wasReachable = false;
+  static bool lastSentInUse = false;
+  static int passesNotInUse = 0;
 
   bool inUse = vehicle.isActive() || (!vehicle.reachable && gps.isMoving());
+  passesNotInUse = inUse ? 0 : passesNotInUse + 1;
+  bool justStopped = lastSentInUse && passesNotInUse >= PASSES_TO_CONFIRM_STOP;
+
   uint32_t interval = inUse ? ACTIVE_READING_INTERVAL_MS : PARKED_READING_INTERVAL_MS;
   bool intervalPassed = millis() - lastReadingAt >= interval;
   bool adapterChanged = vehicle.reachable != wasReachable;
   wasReachable = vehicle.reachable;
-  if (!intervalPassed && !adapterChanged) return false;
+  if (!intervalPassed && !adapterChanged && !justStopped) return false;
   lastReadingAt = millis();
+  if (gps.valid) lastSentInUse = inUse;   // without a fix nothing is sent, so a stop is still news on the next pass
   return true;
 }
 

@@ -12,6 +12,7 @@ const uint32_t ADAPTER_RETRY_INTERVAL_MS = 20000;
 // ---------- What counts as moving ----------
 const float MOVING_SPEED_MPH = 2.0;
 const float GPS_MOVING_SPEED_MPH = 5.0;                  // GPS speed wobbles when standing still, so it takes more to count
+const int PASSES_TO_CONFIRM_STOP = 2;                    // the car can miss one question, which isn't the same as stopping
 
 // ---------- Pins on the LilyGO T-SIM7000G ----------
 const int MODEM_TX_PIN = 27;                             // ESP32 -> modem
