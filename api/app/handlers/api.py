@@ -3,12 +3,13 @@ import os
 from datetime import datetime, timedelta, timezone
 from typing import Annotated
 
-from fastapi import Depends, FastAPI, HTTPException, Query
+from fastapi import Depends, HTTPException, Query
 from mangum import Mangum
 
 from ..access.permissions import owned_vehicle, readable_vehicle, signed_in
 from ..access.sign_in import Caller
 from ..access.tickets import make_ticket
+from ..access.web_app import web_app
 from ..logic.odometer import newest_mileage
 from ..logic.readings import Reading, VehicleStatus
 from ..logic.trips import summarize_latest_trip
@@ -16,7 +17,7 @@ from ..logic.usage import DAYS_KEPT, day_totals, summarize_days
 from ..services.database import database, stored_daily_totals, stored_mileage
 from ..services.sketchfab import get_download_link
 
-app = FastAPI(title="Sammy Telemetry API", version="0.1.0")
+app = web_app("Sammy Telemetry API")
 
 SignedIn = Annotated[Caller, Depends(signed_in)]
 ReadableVehicle = Annotated[dict, Depends(readable_vehicle)]   # checks permission and hands over the vehicle's row

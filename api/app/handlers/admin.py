@@ -4,11 +4,12 @@ It has its own Lambda, reached at /admin/..., so the main API can stay read-only
 """
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, Depends, FastAPI, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from mangum import Mangum
 from pydantic import BaseModel, Field
 
 from ..access.permissions import signed_in_admin
+from ..access.web_app import web_app
 from ..logic.odometer import MAX_MILEAGE
 from ..logic.readings import Measurement
 from ..services import people
@@ -70,6 +71,6 @@ def save_vehicle(vehicle_id: str, edit: VehicleEdit):
     return {"data": vehicle_summary(database.get_vehicle(vehicle_id))}
 
 
-app = FastAPI(title="Sammy Telemetry admin", version="0.1.0")
+app = web_app("Sammy Telemetry admin")
 app.include_router(admin_routes)
 handler = Mangum(app)
